@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Camera, CheckCircle2, Copy, Download, ExternalLink, FileText, ImagePlus, Share2, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, Camera, CheckCircle2, Download, Eye, FileText, ImagePlus, Trash2, Upload } from 'lucide-react'
 import LoadingScreen from '../components/LoadingScreen.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import { useCompany } from '../hooks/useCompany.js'
@@ -25,14 +25,12 @@ import {
   REVIEW_LEVEL,
   computeKmProgress,
   computeReviewStatus,
-  inspectionPhotoFileName,
   inspectionReportFileName,
 } from '../lib/inspectionRules.js'
 import { buildInspectionPrompt } from '../lib/inspectionPrompt.js'
-import { buildInspectionMaterialPdf, loadPhotoAsJpeg } from '../lib/inspectionExportPdf.js'
+import { appendPreviousReport, buildInspectionMaterialPdf, loadPhotoAsJpeg } from '../lib/inspectionExportPdf.js'
 import { formatDate } from '../lib/format.js'
 
-const CHATGPT_URL = 'https://chatgpt.com/'
 const inputClass = 'w-full rounded-2xl border border-white/10 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-amber-300/40 disabled:opacity-60'
 const buttonClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-200 transition hover:bg-white/5 disabled:opacity-50'
 const primaryClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-amber-300/20 bg-amber-300/15 px-4 py-2 text-sm font-semibold text-amber-200 disabled:opacity-50'
@@ -273,13 +271,28 @@ export default function InspectionDetail() {
     previousDate: previousReport ? formatDate(previousReport.inspection_date) : null,
   })
 
-  const handleExport = async () => {
+  // Tudo que entra no material: mudou algo -> o PDF é montado de novo.
+  const materialKey = JSON.stringify({
+    km: form.km,
+    source: form.photo_source,
+    obs: form.observations,
+    photos: photos.map((photo) => `${photo.id}:${photo.storage_path}`),
+    previous: previousReport ? `${previousReport.id}:${previousReport.report_path}` : null,
+    review: review ? [review.level, review.nextKm, review.remainingKm] : null,
+    company: displayName || settings.company_name || '',
+  })
+
+  /** Devolve o PDF do material, montando (ou remontando) só quando preciso. */
+  const buildMaterial = async () => {
     if (photoCount < REQUIRED_PHOTOS) {
-      notify('error', `Faltam ${REQUIRED_PHOTOS - photoCount} fotografia(s) para exportar.`)
-      return
+      notify('error', `Faltam ${REQUIRED_PHOTOS - photoCount} fotografia(s) para gerar o documento.`)
+      return null
+    }
+    if (exportPack && exportPack.key === materialKey) {
+      return exportPack
     }
     if (isDraft && !(await handleSave())) {
-      return
+      return null
     }
     setBusy('export')
     notify('', '')
@@ -315,64 +328,56 @@ export default function InspectionDetail() {
         ],
         photos: images,
       })
-      const pdf = doc.output('blob')
-      const materialName = `MATERIAL_${inspectionReportFileName(inspection.plate, inspection.inspection_date)}`
-      setExportPack({ prompt, pdf, materialName, images })
+      let pdf = doc.output('blob')
+      let previousMissing = false
+      if (previousReport) {
+        // Relatório anterior vai DENTRO do mesmo PDF (um arquivo só pro ChatGPT).
+        const { url } = await getFileUrl(previousReport.report_path, 600)
+        const merged = url ? await appendPreviousReport(pdf, await (await fetch(url)).blob()) : { blob: pdf, appended: false }
+        pdf = merged.blob
+        previousMissing = !merged.appended
+      }
+      const pack = { key: materialKey, pdf, materialName: `MATERIAL_${inspectionReportFileName(inspection.plate, inspection.inspection_date)}` }
+      setExportPack(pack)
 
       if (!isAwaiting) {
         const { data } = await markExported(inspection.id, { level: review?.level, nextKm: review?.nextKm, remainingKm: review?.remainingKm, label: review?.label })
         if (data) setInspection((current) => ({ ...current, ...data }))
       }
-      notify('success', 'Material pronto. Baixe os arquivos, abra o ChatGPT, anexe e cole o prompt.')
+      if (previousMissing) {
+        notify('error', 'Não foi possível incluir o relatório anterior no documento. Ele continua disponível no Histórico do veículo.')
+      }
+      return pack
     } catch (error) {
-      notify('error', `Não foi possível montar o material: ${error.message}`)
+      notify('error', `Não foi possível gerar o documento: ${error.message}`)
+      return null
     } finally {
       setBusy('')
     }
   }
 
-  const downloadPhotos = async () => {
-    for (const photo of exportPack.images) {
-      const response = await fetch(photo.image.dataUrl)
-      downloadBlob(await response.blob(), inspectionPhotoFileName(inspection.plate, inspection.inspection_date, photo.slot))
-      await new Promise((resolve) => setTimeout(resolve, 400))
+  const viewMaterial = async () => {
+    // Abre a aba já no clique (celular bloqueia janela aberta depois de esperar).
+    const fresh = exportPack && exportPack.key === materialKey
+    const win = fresh ? null : window.open('', '_blank')
+    if (win) win.document.write('<p style="font-family:sans-serif;padding:24px">Gerando documento…</p>')
+    const pack = await buildMaterial()
+    if (!pack) {
+      win?.close()
+      return
     }
+    const url = URL.createObjectURL(pack.pdf)
+    if (win) {
+      win.location.href = url
+    } else if (!window.open(url, '_blank')) {
+      downloadBlob(pack.pdf, pack.materialName)
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
   }
 
-  const downloadPrevious = async () => {
-    const { url } = await getFileUrl(previousReport.report_path, 600)
-    if (!url) return
-    const blob = await (await fetch(url)).blob()
-    downloadBlob(blob, `ANTERIOR_${previousReport.report_filename || inspectionReportFileName(inspection.plate, previousReport.inspection_date)}`)
-  }
-
-  const copyPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(exportPack.prompt)
-      notify('success', 'Prompt copiado. Cole no ChatGPT junto com os arquivos.')
-    } catch {
-      notify('error', 'Não foi possível copiar automaticamente. Selecione o texto do prompt abaixo e copie.')
-    }
-  }
-
-  const shareFiles = async () => {
-    try {
-      const files = [new File([exportPack.pdf], exportPack.materialName, { type: 'application/pdf' })]
-      if (previousReport) {
-        const { url } = await getFileUrl(previousReport.report_path, 600)
-        if (url) files.push(new File([await (await fetch(url)).blob()], `ANTERIOR_${previousReport.report_filename || 'relatorio.pdf'}`, { type: 'application/pdf' }))
-      }
-      for (const photo of exportPack.images) {
-        files.push(new File([await (await fetch(photo.image.dataUrl)).blob()], inspectionPhotoFileName(inspection.plate, inspection.inspection_date, photo.slot), { type: 'image/jpeg' }))
-      }
-      if (!navigator.canShare?.({ files })) {
-        notify('error', 'Este navegador não permite compartilhar arquivos. Use os botões de download.')
-        return
-      }
-      await navigator.share({ files, title: `Vistoria ${inspection.plate}`, text: exportPack.prompt })
-    } catch (error) {
-      if (error.name !== 'AbortError') notify('error', error.message || 'Não foi possível compartilhar.')
-    }
+  const downloadMaterial = async () => {
+    const pack = await buildMaterial()
+    if (pack) downloadBlob(pack.pdf, pack.materialName)
   }
 
   const handleReport = async (file) => {
@@ -541,28 +546,16 @@ export default function InspectionDetail() {
       </Section>
 
       {!isDone ? (
-        <Section title="Exportar para o ChatGPT" subtitle={previousReport ? `Vistoria comparativa: inclui o relatório anterior (${formatDate(previousReport.inspection_date)}) como arquivo separado.` : 'Primeira vistoria deste veículo no sistema.'}>
-          <button type="button" className={primaryClass} disabled={busy === 'export' || photoCount < REQUIRED_PHOTOS} onClick={handleExport}>
-            <ExternalLink size={16} /> {busy === 'export' ? 'Montando material…' : exportPack ? 'Montar material de novo' : 'Exportar para o ChatGPT'}
-          </button>
+        <Section title="Material para o ChatGPT" subtitle="Documento com os dados, as 10 fotos e o prompt de análise. Basta anexar no ChatGPT.">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={primaryClass} disabled={busy === 'export' || photoCount < REQUIRED_PHOTOS} onClick={viewMaterial}>
+              <Eye size={16} /> {busy === 'export' ? 'Gerando documento…' : 'Visualizar documento'}
+            </button>
+            <button type="button" className={buttonClass} disabled={busy === 'export' || photoCount < REQUIRED_PHOTOS} onClick={downloadMaterial}>
+              <Download size={15} /> Baixar PDF
+            </button>
+          </div>
           {photoCount < REQUIRED_PHOTOS ? <p className="mt-2 text-xs text-slate-500">Disponível com as 10 fotografias e a quilometragem preenchidas.</p> : null}
-          {exportPack ? (
-            <div className="mt-4 space-y-3">
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={buttonClass} onClick={() => downloadBlob(exportPack.pdf, exportPack.materialName)}><Download size={15} /> Baixar material (PDF)</button>
-                <button type="button" className={buttonClass} onClick={downloadPhotos}><Download size={15} /> Baixar as 10 fotos</button>
-                {previousReport ? <button type="button" className={buttonClass} onClick={downloadPrevious}><FileText size={15} /> Baixar relatório anterior</button> : null}
-                <button type="button" className={buttonClass} onClick={copyPrompt}><Copy size={15} /> Copiar prompt</button>
-                <a className={buttonClass} href={CHATGPT_URL} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Abrir ChatGPT</a>
-                {typeof navigator !== 'undefined' && navigator.share ? <button type="button" className={buttonClass} onClick={shareFiles}><Share2 size={15} /> Compartilhar arquivos</button> : null}
-              </div>
-              <p className="text-xs text-slate-500">
-                O sistema não envia os arquivos ao ChatGPT sozinho: no ChatGPT, anexe o material (e o relatório anterior, quando houver), cole o prompt e envie.
-                Se o seu ChatGPT não “enxergar” as fotos dentro do PDF, anexe também as 10 fotos.
-              </p>
-              <textarea readOnly rows={6} className={`${inputClass} text-xs`} value={exportPack.prompt} />
-            </div>
-          ) : null}
         </Section>
       ) : null}
 

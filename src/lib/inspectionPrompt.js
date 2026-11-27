@@ -14,7 +14,7 @@ const km = (value) => (value === null || value === undefined || value === '' ? '
 export function buildInspectionPrompt(data) {
   const reviewLine = data.reviewMessage ? `${data.reviewStatusLabel} — ${data.reviewMessage}` : fmt(data.reviewStatusLabel)
   const comparative = data.hasPreviousReport
-    ? `Esta é uma vistoria COMPARATIVA: o relatório da vistoria anterior (${fmt(data.previousDate)}, ${km(data.previousKm)}) está anexado em arquivo separado, com as fotografias anteriores. Os arquivos atuais estão identificados com a data ${fmt(data.date)}. Não misture fotografias antigas com as atuais.`
+    ? `Esta é uma vistoria COMPARATIVA: o relatório da vistoria anterior (${fmt(data.previousDate)}, ${km(data.previousKm)}) está anexado ao final deste mesmo documento, com as fotografias anteriores. Os arquivos atuais estão identificados com a data ${fmt(data.date)}. Não misture fotografias antigas com as atuais.`
     : 'Esta é a PRIMEIRA vistoria registrada deste veículo no sistema: não há relatório anterior para comparação.'
 
   return `Você atuará como assistente especializado em análise visual de conservação de veículos de uma locadora.

@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf'
+import { PDFDocument } from 'pdf-lib'
 import { PHOTO_SLOTS } from './inspectionRules.js'
 
 const PAGE_WIDTH = 210
@@ -80,7 +81,7 @@ export function buildInspectionMaterialPdf({ title, info, review, previous, prom
   y += 3
 
   if (previous) {
-    write('RELATÓRIO ANTERIOR (arquivo separado nesta exportação)', { size: 11, style: 'bold', gap: 7 })
+    write('RELATÓRIO ANTERIOR (anexado ao final deste documento)', { size: 11, style: 'bold', gap: 7 })
     write(`Data da vistoria anterior: ${brDate(previous.date)}`)
     write(`Quilometragem anterior: ${km(previous.km)}`)
     write(`Arquivo: ${previous.fileName}`)
@@ -117,6 +118,14 @@ export function buildInspectionMaterialPdf({ title, info, review, previous, prom
     }
   })
 
+  if (previous) {
+    doc.addPage()
+    y = MARGIN
+    write('RELATÓRIO DA VISTORIA ANTERIOR', { size: 13, style: 'bold', gap: 8 })
+    write(`Data da vistoria anterior: ${brDate(previous.date)} — Quilometragem anterior: ${km(previous.km)}`)
+    write('As páginas seguintes reproduzem o relatório da vistoria anterior, apenas para comparação. As fotografias das páginas anteriores a esta são TODAS da vistoria atual.', { size: 9, color: 90 })
+  }
+
   const total = doc.internal.getNumberOfPages()
   for (let page = 1; page <= total; page += 1) {
     doc.setPage(page)
@@ -128,4 +137,22 @@ export function buildInspectionMaterialPdf({ title, info, review, previous, prom
   }
 
   return doc
+}
+
+/**
+ * Junta o relatório anterior (PDF) ao final do material, pra o operador
+ * anexar UM arquivo só no ChatGPT. Se o relatório anterior não puder ser
+ * lido, devolve o material sozinho e avisa (appended: false).
+ */
+export async function appendPreviousReport(materialBlob, previousBlob) {
+  try {
+    const material = await PDFDocument.load(await materialBlob.arrayBuffer())
+    const previous = await PDFDocument.load(await previousBlob.arrayBuffer(), { ignoreEncryption: true })
+    const pages = await material.copyPages(previous, previous.getPageIndices())
+    pages.forEach((page) => material.addPage(page))
+    const bytes = await material.save()
+    return { blob: new Blob([bytes], { type: 'application/pdf' }), appended: true }
+  } catch {
+    return { blob: materialBlob, appended: false }
+  }
 }

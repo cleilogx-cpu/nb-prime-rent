@@ -10,12 +10,14 @@ import {
   Wrench,
   X,
   BadgeCheck,
+  Camera,
 } from 'lucide-react'
 
 const menuItems = [
   { label: 'Dashboard', to: '/', icon: Home },
   { label: 'Veículos', to: '/vehicles', icon: Truck },
   { label: 'Locações', to: '/locations', icon: BadgeCheck },
+  { label: 'Vistorias', to: '/vistorias', icon: Camera },
   { label: 'Contratos', to: '/contracts', icon: FileText },
   { label: 'Recebimentos', to: '/payments', icon: DollarSign },
   { label: 'Cauções', to: '/caucoes', icon: ShieldCheck },

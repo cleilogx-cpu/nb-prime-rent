@@ -12,6 +12,8 @@ import Deposits from './pages/Deposits.jsx'
 import Expenses from './pages/Expenses.jsx'
 import Historico from './pages/Historico.jsx'
 import Help from './pages/Help.jsx'
+import Inspections from './pages/Inspections.jsx'
+import InspectionDetail from './pages/InspectionDetail.jsx'
 import Settings from './pages/Settings.jsx'
 import AdminRoute from './components/AdminRoute.jsx'
 import PlaceholderPage from './pages/PlaceholderPage.jsx'
@@ -49,6 +51,8 @@ function App() {
               element={<PlaceholderPage title="Manutenção" description="Acompanhe revisões e alertas de quilometragem." />}
             />
             <Route path="historico" element={<Historico />} />
+            <Route path="vistorias" element={<Inspections />} />
+            <Route path="vistorias/:id" element={<InspectionDetail />} />
             <Route path="ajuda" element={<Help />} />
             <Route path="configuracoes" element={<AdminRoute><Settings /></AdminRoute>} />
             <Route path="*" element={<Navigate to="/" replace />} />

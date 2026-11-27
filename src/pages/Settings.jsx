@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Building2, FileText, Scale, SlidersHorizontal, UserRound } from 'lucide-react'
+import { Building2, Camera, FileText, Scale, SlidersHorizontal, UserRound } from 'lucide-react'
 import SettingsSection from '../components/SettingsSection.jsx'
 import ContractTemplateEditor from '../components/ContractTemplateEditor.jsx'
 
@@ -40,12 +40,18 @@ const PREFERENCES_FIELDS = [
   },
 ]
 
+const INSPECTION_FIELDS = [
+  { name: 'inspection_interval_days', label: 'Periodicidade das vistorias (dias)', type: 'number', required: true, min: 1, max: 90, step: 1, hint: 'Padrão: 7 dias (vistoria semanal).' },
+  { name: 'inspection_archive_email', label: 'E-mail de arquivamento dos relatórios', type: 'email', wide: true, hint: 'Relatórios antigos de vistoria são enviados para este e-mail antes de saírem do sistema.' },
+]
+
 const TABS = [
   { key: 'empresa', label: 'Dados da Empresa', icon: Building2 },
   { key: 'responsavel', label: 'Responsável pelo Contrato', icon: UserRound },
   { key: 'modelo', label: 'Modelo de Contrato', icon: FileText },
   { key: 'regras', label: 'Regras Contratuais', icon: Scale },
   { key: 'preferencias', label: 'Preferências Operacionais', icon: SlidersHorizontal },
+  { key: 'vistorias', label: 'Vistorias', icon: Camera },
 ]
 
 export default function Settings() {
@@ -117,6 +123,15 @@ export default function Settings() {
               title="Preferências Operacionais"
               description="Regras de operação da sua locadora."
               fields={PREFERENCES_FIELDS}
+            />
+          ) : null}
+          {tab === 'vistorias' ? (
+            <SettingsSection
+              key="vistorias"
+              title="Vistorias"
+              description="Periodicidade da vistoria semanal e e-mail que recebe os relatórios arquivados."
+              fields={INSPECTION_FIELDS}
+              note="O e-mail de arquivamento precisa ser aceito pelo serviço de e-mail configurado (sem domínio próprio, só o e-mail dono da conta Resend recebe)."
             />
           ) : null}
         </section>

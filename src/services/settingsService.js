@@ -20,6 +20,8 @@ export const EMPTY_SETTINGS = {
   late_fee_percent: CONTRACT_DEFAULTS.lateFeePercent,
   late_interest_percent_month: CONTRACT_DEFAULTS.lateInterestPercentMonth,
   min_cnh_validity_days: 30,
+  inspection_interval_days: 7,
+  inspection_archive_email: '',
 }
 
 /**

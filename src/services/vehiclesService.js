@@ -27,6 +27,12 @@ function normalizePayload(payload) {
       ? null
       : Number(payload.next_review_km),
     maintenance: Boolean(payload.maintenance),
+    review_interval_km: payload.review_interval_km === '' || payload.review_interval_km === null || payload.review_interval_km === undefined
+      ? null
+      : Number(payload.review_interval_km),
+    review_alert_km: payload.review_alert_km === '' || payload.review_alert_km === null || payload.review_alert_km === undefined
+      ? 1000
+      : Number(payload.review_alert_km),
   }
 }
 

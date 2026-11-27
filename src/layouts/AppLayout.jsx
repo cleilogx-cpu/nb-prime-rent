@@ -16,6 +16,7 @@ const pageTitles = {
   '/manutencao': 'Manutenção',
   '/historico': 'Histórico',
   '/ajuda': 'Ajuda e contato',
+  '/vistorias': 'Vistorias',
   '/configuracoes': 'Configurações',
 }
 
@@ -26,7 +27,7 @@ export default function AppLayout() {
   const location = useLocation()
   const { signOut, user } = useAuth()
   const { displayName, isAdmin } = useCompany()
-  const currentTitle = pageTitles[location.pathname] || 'NB Prime Rent'
+  const currentTitle = pageTitles[location.pathname] || (location.pathname.startsWith('/vistorias/') ? 'Vistoria' : 'NB Prime Rent')
 
   return (
     <div className="min-h-screen bg-transparent text-slate-100">

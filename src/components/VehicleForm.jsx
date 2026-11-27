@@ -10,6 +10,8 @@ const initialForm = {
   chassis: '',
   current_km: '',
   next_review_km: '',
+  review_interval_km: '',
+  review_alert_km: 1000,
   maintenance: false,
 }
 
@@ -29,6 +31,8 @@ export default function VehicleForm({ open, onClose, onSubmit, vehicle, loading 
         ...vehicleWithoutStatus,
         current_km: vehicle.current_km ?? '',
         next_review_km: vehicle.next_review_km ?? '',
+        review_interval_km: vehicle.review_interval_km ?? '',
+        review_alert_km: vehicle.review_alert_km ?? 1000,
         maintenance: Boolean(vehicle.maintenance),
       })
     } else {
@@ -168,6 +172,34 @@ export default function VehicleForm({ open, onClose, onSubmit, vehicle, loading 
                 className="rounded-2xl border border-white/10 bg-slate-900 px-4 py-3 text-white outline-none"
               />
               {errors.next_review_km ? <span className="text-xs text-rose-300">{errors.next_review_km}</span> : null}
+            </label>
+
+            <label className="flex flex-col gap-2 text-sm text-slate-300">
+              <span>Revisão a cada (km)</span>
+              <input
+                type="number"
+                min="0"
+                inputMode="numeric"
+                value={form.review_interval_km}
+                onChange={(event) => handleChange('review_interval_km', event.target.value)}
+                onWheel={(event) => event.currentTarget.blur()}
+                placeholder="Ex.: 20000"
+                className="no-spinner rounded-2xl border border-white/10 bg-slate-900 px-4 py-3 text-white outline-none"
+              />
+              <span className="text-xs text-slate-500">Usado nas Vistorias para calcular a próxima revisão depois de registrar a atual.</span>
+            </label>
+
+            <label className="flex flex-col gap-2 text-sm text-slate-300">
+              <span>Alertar quando faltar (km)</span>
+              <input
+                type="number"
+                min="0"
+                inputMode="numeric"
+                value={form.review_alert_km}
+                onChange={(event) => handleChange('review_alert_km', event.target.value)}
+                onWheel={(event) => event.currentTarget.blur()}
+                className="no-spinner rounded-2xl border border-white/10 bg-slate-900 px-4 py-3 text-white outline-none"
+              />
             </label>
 
             <label className="flex flex-col justify-center gap-2 text-sm text-slate-300">

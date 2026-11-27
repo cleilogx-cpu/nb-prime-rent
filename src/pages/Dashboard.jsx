@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CalendarClock, ClipboardCheck, ShieldCheck, Truck } from 'lucide-react'
+import { AlertTriangle, CalendarClock, Camera, ClipboardCheck, ShieldCheck, Truck } from 'lucide-react'
 import { getPendingChecklistItems } from '../lib/rentalChecklist.js'
 import { fetchOverviewData, fetchFinancialRawData } from '../services/dashboardService.js'
 import { listVehicles } from '../services/vehiclesService.js'
@@ -271,6 +271,33 @@ export default function Dashboard() {
             <p className="text-sm text-slate-500">Nenhuma pendência operacional nas locações ativas.</p>
           ) : (
             overview.pendingChecklists.map((rental) => <PendingChecklistRow key={rental.id} rental={rental} />)
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-[32px] border border-white/10 bg-slate-900/80 p-6 shadow-xl shadow-black/30 sm:p-8">
+        <div className="flex items-center gap-3">
+          <Camera size={18} className="text-amber-300" />
+          <h3 className="text-lg font-semibold text-white">Vistorias e revisões pendentes — {overview.inspectionPendencies.length}</h3>
+        </div>
+        <div className="mt-5 space-y-3">
+          {overview.inspectionPendencies.length === 0 ? (
+            <p className="text-sm text-slate-500">Nenhuma vistoria ou revisão pendente.</p>
+          ) : (
+            overview.inspectionPendencies.map((item) => (
+              <Link
+                key={item.vehicleId}
+                to={item.inspectionId ? `/vistorias/${item.inspectionId}` : `/vistorias?veiculo=${item.vehicleId}`}
+                className="block min-h-14 rounded-2xl border border-white/10 bg-slate-950/70 px-4 py-3 text-sm transition hover:border-amber-300/30"
+              >
+                <p className="font-medium text-white">{item.name}</p>
+                <ul className="mt-2 space-y-1 text-xs text-amber-300/90">
+                  {item.messages.map((text) => (
+                    <li key={text}>⚠ {text}</li>
+                  ))}
+                </ul>
+              </Link>
+            ))
           )}
         </div>
       </div>

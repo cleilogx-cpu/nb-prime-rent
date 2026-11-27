@@ -3,6 +3,7 @@ import { summarizeVehicleStatuses } from '../lib/vehicleStatus.js'
 import { computePaymentTotals } from '../lib/paymentAggregation.js'
 import { listOverdueCharges, listUpcomingCharges } from './chargesService.js'
 import { listRentalsWithPendingChecklist } from './locationsService.js'
+import { buildInspectionPendencies, listInspectionOverview } from './inspectionsService.js'
 
 /**
  * Visão Geral: status da frota + próximos vencimentos/atrasados
@@ -43,6 +44,12 @@ export async function fetchOverviewData() {
     console.warn('Falha ao carregar as pendências do checklist:', pendingError.message)
   }
 
+  // Vistorias e revisões: lembrete operacional, falha aqui não derruba o Dashboard.
+  const { data: inspectionRows, error: inspectionError } = await listInspectionOverview()
+  if (inspectionError) {
+    console.warn('Falha ao carregar as pendências de vistoria:', inspectionError.message)
+  }
+
   const { rentedCount, availableCount, maintenanceCount } = summarizeVehicleStatuses(vehicles)
 
   return {
@@ -54,6 +61,7 @@ export async function fetchOverviewData() {
       overdueCharges: overdueCharges ?? [],
       upcomingCharges: upcomingCharges ?? [],
       pendingChecklists: pendingChecklists ?? [],
+      inspectionPendencies: inspectionError ? [] : buildInspectionPendencies(inspectionRows),
     },
     error: null,
   }

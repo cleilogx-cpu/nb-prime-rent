@@ -169,7 +169,7 @@ export default function InspectionDetail() {
   }, [id])
 
   const vehicle = inspection?.vehicles
-  const photos = useMemo(() => inspection?.vehicle_inspection_photos ?? [], [inspection])
+  const photos = useMemo(() => [...(inspection?.vehicle_inspection_photos ?? [])].sort((a, b) => a.slot - b.slot), [inspection])
   const photoCount = photos.length
   const isDraft = inspection?.status === INSPECTION_STATUS.DRAFT
   const isAwaiting = inspection?.status === INSPECTION_STATUS.AWAITING_REPORT
@@ -504,7 +504,7 @@ export default function InspectionDetail() {
         <Section title="Revisão preventiva">
           <p className="text-sm text-slate-300">
             Próxima revisão: {review.nextKm ? kmText(review.nextKm) : 'não configurada no cadastro do veículo'}
-            {review.remainingKm !== null ? ` · faltam ${kmText(Math.max(0, review.remainingKm))}` : ''}
+            {review.remainingKm !== null ? (review.remainingKm > 0 ? ` · faltam ${kmText(review.remainingKm)}` : ` · ultrapassada em ${kmText(-review.remainingKm)}`) : ''}
           </p>
           {reviewAlert ? <p className={`mt-2 text-sm font-bold ${review.level === REVIEW_LEVEL.OVERDUE ? 'text-rose-300' : 'text-amber-300'}`}>{review.message}</p> : null}
           {reviewAlert ? <p className="mt-1 text-xs text-slate-500">Depois de fazer a revisão, registre em Vistorias → “Registrar revisão realizada”.</p> : null}

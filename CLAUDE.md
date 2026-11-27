@@ -179,3 +179,11 @@ de investigar a fundo ou implementar qualquer coisa "do zero".
 - A caução (`contract_deposits`) é criada SÓ na ativação (`contractsService.signContract`, ao anexar o contrato assinado) — nunca em rascunho/aguardando assinatura/cancelado. `createOrSyncDepositForContract` reaproveita uma já existente (contract_id UNIQUE), só acerta o valor.
 - Tela Cauções abre em "Locações ativas" (`src/lib/depositView.js`: contrato com status Ativo); demais status/"Todas" consultam o histórico. Cauções antigas de contratos não assinados continuam no banco (visíveis em "Todas"/por status).
 - Encerrar locação -> `markDepositPendingRefund` marca "A devolver" só se sobrou saldo recebido; a devolução usa o fluxo existente (`registerRefund`).
+
+## Vistorias semanais (27/11/2026)
+
+- Menu Vistorias (`/vistorias`, `/vistorias/:id`), tabelas `vehicle_inspections` + `vehicle_inspection_photos` (migração 015, rodada). Fotos e relatórios no bucket `documents`, pasta `inspections/` (única pasta com política de exclusão).
+- Revisão: `vehicles.next_review_km` (campo existente) é a fonte; `review_interval_km`/`review_alert_km` no cadastro; "Registrar revisão realizada" avança o next. Regras puras em `src/lib/inspectionRules.js`.
+- IA é EXTERNA (ChatGPT): o sistema gera material PDF + prompt (`src/lib/inspectionPrompt.js`), operador importa o PDF do relatório e confirma.
+- Ao concluir: relatório anterior vai por e-mail (`api/inspections/archive.js`, Resend com Idempotency-Key) e SÓ depois é apagado; falha = fica "Falha" com botão de nova tentativa no Histórico. Fotos avulsas são apagadas após a confirmação (estão dentro do relatório).
+- E-mail de arquivamento em Configurações → Vistorias (hoje cleilogx@gmail.com; sem domínio próprio o Resend só entrega pro dono da conta).

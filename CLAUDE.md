@@ -187,3 +187,11 @@ de investigar a fundo ou implementar qualquer coisa "do zero".
 - IA é EXTERNA (ChatGPT): o sistema gera material PDF + prompt (`src/lib/inspectionPrompt.js`), operador importa o PDF do relatório e confirma.
 - Ao concluir: relatório anterior vai por e-mail (`api/inspections/archive.js`, Resend com Idempotency-Key) e SÓ depois é apagado; falha = fica "Falha" com botão de nova tentativa no Histórico. Fotos avulsas são apagadas após a confirmação (estão dentro do relatório).
 - E-mail de arquivamento em Configurações → Vistorias (hoje cleilogx@gmail.com; sem domínio próprio o Resend só entrega pro dono da conta).
+
+## Importar comprovante Pix (29/11/2026)
+
+- Recebimentos → "Importar comprovante Pix": arquivo vai direto pra `api/pix/read.js` (memória, nunca Storage/banco), Google Document AI (mesmo processador OCR dos contratos) e `src/lib/pixReceipt.js` extrai os campos por regras (rótulos De/Para/Pagador/Recebedor, R$, data, EndToEnd `E`+31). Campo não lido = null.
+- `src/lib/pixMatch.js`: liga à locação ativa por nome + dígitos visíveis do CPF mascarado; só preenche sozinho com UMA locação compatível. Sugere Caução só se valor = saldo da caução.
+- Abre o MESMO `PaymentForm` (prop `pixImport`) — salva por `createPaymentWithDestinationRules`, sem fluxo financeiro novo. Exige checkbox "conferi no extrato".
+- Duplicidade: `rental_payments.pix_transaction_id` com índice único parcial (não cancelados) — migração 016 (rodada). Sem ID: alerta por valor+data+pagador/locação.
+- Recebedores aceitos: `company_settings.pix_receiver_names` (Configurações → Preferências), um por linha.

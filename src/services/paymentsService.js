@@ -54,8 +54,18 @@ function normalizePaymentMethod(value) {
 // migration 010). Pra editar um recebimento existente (updatePayment), o
 // UPDATE não toca nessas colunas, preservando o valor histórico real (ou
 // o null de um recebimento já criado no modelo novo).
+const PIX_FIELDS = ['pix_transaction_id', 'pix_payer_name', 'pix_payer_document', 'pix_payer_bank', 'pix_transaction_at']
+
 function normalizePaymentPayload(payload) {
+  // Dados do comprovante Pix só entram quando vieram da importação -- editar
+  // um recebimento nunca apaga esses campos.
+  const pix = {}
+  PIX_FIELDS.forEach((field) => {
+    if (payload[field] !== undefined) pix[field] = payload[field] || null
+  })
+
   return {
+    ...pix,
     vehicle_id: payload.vehicle_id,
     rental_id: payload.rental_id || null,
     tenant_id: payload.tenant_id || null,
@@ -226,6 +236,13 @@ export async function createPayment(payload) {
     })
     .select('*')
     .single()
+
+  if (error?.code === '23505' && normalizedPayload.pix_transaction_id) {
+    return {
+      data: null,
+      error: { ...error, message: 'Este Pix (mesmo identificador da transação) já foi lançado em outro recebimento.' },
+    }
+  }
 
   if (!error && data) {
     await logPaymentAudit(

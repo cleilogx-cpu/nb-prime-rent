@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, PlusCircle, Search, Wallet2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, FileUp, PlusCircle, Search, Wallet2 } from 'lucide-react'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import PaymentCard from '../components/PaymentCard.jsx'
 import PaymentDetailsDrawer from '../components/PaymentDetailsDrawer.jsx'
@@ -12,6 +12,9 @@ import { listActiveLocations } from '../services/locationsService.js'
 import { listDeposits } from '../services/depositsService.js'
 import { listContracts } from '../services/contractsService.js'
 import { useAuth } from '../hooks/useAuth.jsx'
+import { useCompany } from '../hooks/useCompany.js'
+import { PIX_ACCEPT, readPixReceipt } from '../services/pixImportService.js'
+import { checkReceiver, matchPixToLocation, suggestReceiptType } from '../lib/pixMatch.js'
 import { supabase } from '../lib/supabaseClient.js'
 import { computePaymentTotals, monthRange, yearRange } from '../lib/paymentAggregation.js'
 
@@ -70,6 +73,10 @@ function PaymentsByVehicleChart({ payments, vehicles }) {
 
 export default function Payments() {
   const { user } = useAuth()
+  const { settings } = useCompany()
+  const pixInputRef = useRef(null)
+  const [pixImport, setPixImport] = useState(null)
+  const [pixReading, setPixReading] = useState(false)
   const [payments, setPayments] = useState([])
   const [locations, setLocations] = useState([])
   const [deposits, setDeposits] = useState([])
@@ -162,6 +169,37 @@ export default function Payments() {
 
   const openCreate = () => {
     setSelectedPayment(null)
+    setPixImport(null)
+    setShowForm(true)
+  }
+
+  // Importar comprovante Pix: lê, tenta achar a locação e abre o mesmo
+  // formulário de recebimento já preenchido. O arquivo não é guardado.
+  const handlePixFile = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) {
+      return
+    }
+
+    setPixReading(true)
+    const { data: fields, error } = await readPixReceipt(file)
+    setPixReading(false)
+
+    if (error) {
+      setToast({ message: error.message, type: 'error' })
+      return
+    }
+    if (!fields?.legible) {
+      setToast({ message: 'Não consegui ler o valor nem o identificador deste comprovante. Tente uma imagem mais nítida ou use "Novo recebimento".', type: 'error' })
+      return
+    }
+
+    const match = matchPixToLocation(fields.payer, locations)
+    const suggestion = suggestReceiptType({ amount: fields.amount, location: match.status === 'matched' ? match.location : null, deposits })
+    const receiverStatus = checkReceiver(fields.receiver?.name, settings?.pix_receiver_names)
+    setSelectedPayment(null)
+    setPixImport({ fields, match, suggestion, receiverStatus })
     setShowForm(true)
   }
 
@@ -208,10 +246,17 @@ export default function Payments() {
             <p className="text-sm uppercase tracking-[0.35em] text-amber-300/80">Recebimentos</p>
             <h2 className="mt-3 text-3xl font-semibold text-white">Registre e acompanhe os valores recebidos das locações.</h2>
           </div>
-          <button type="button" onClick={openCreate} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-300/20 bg-amber-300/15 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-300/25">
-            <PlusCircle size={18} />
-            Novo recebimento
-          </button>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <button type="button" onClick={openCreate} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-300/20 bg-amber-300/15 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-300/25">
+              <PlusCircle size={18} />
+              Novo recebimento
+            </button>
+            <button type="button" onClick={() => pixInputRef.current?.click()} disabled={pixReading || loading} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-slate-950/70 px-4 py-3 text-sm font-semibold text-slate-100 transition hover:bg-white/5 disabled:opacity-50">
+              <FileUp size={18} />
+              {pixReading ? 'Lendo comprovante…' : 'Importar comprovante Pix'}
+            </button>
+            <input ref={pixInputRef} type="file" accept={PIX_ACCEPT} className="hidden" onChange={handlePixFile} />
+          </div>
         </div>
       </section>
 
@@ -282,7 +327,28 @@ export default function Payments() {
         </div>
       ) : null}
 
-      <PaymentForm open={showForm} onClose={() => setShowForm(false)} locations={locations} vehicles={vehicles} deposits={deposits} onSaved={handleSave} userId={user?.id || user?.email} />
+      {pixReading ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4">
+          <div className="rounded-[28px] border border-white/10 bg-slate-950 px-6 py-5 text-center text-sm text-slate-200 shadow-2xl">
+            Lendo o comprovante Pix…
+            <p className="mt-1 text-xs text-slate-500">O arquivo é usado só para a leitura e não fica guardado.</p>
+          </div>
+        </div>
+      ) : null}
+
+      <PaymentForm
+        open={showForm}
+        onClose={() => {
+          setShowForm(false)
+          setPixImport(null)
+        }}
+        locations={locations}
+        vehicles={vehicles}
+        deposits={deposits}
+        onSaved={handleSave}
+        userId={user?.id || user?.email}
+        pixImport={pixImport}
+      />
       <PaymentDetailsDrawer open={showDetails} payment={selectedPayment} onClose={() => setShowDetails(false)} />
       <CancelPaymentDialog open={showCancelDialog} payment={selectedPayment} onCancel={() => { setShowCancelDialog(false); setSelectedPayment(null) }} onConfirm={handleCancel} />
     </div>

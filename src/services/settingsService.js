@@ -22,6 +22,7 @@ export const EMPTY_SETTINGS = {
   min_cnh_validity_days: 30,
   inspection_interval_days: 7,
   inspection_archive_email: '',
+  pix_receiver_names: '',
 }
 
 /**

@@ -38,6 +38,13 @@ const PREFERENCES_FIELDS = [
     step: 1,
     hint: 'Não permite contratar quando a CNH do locatário vence em menos dias que isto.',
   },
+  {
+    name: 'pix_receiver_names',
+    label: 'Quem recebe os Pix da locadora',
+    type: 'textarea',
+    wide: true,
+    hint: 'Um nome por linha, como aparece no comprovante. Ao importar um comprovante Pix, o sistema avisa quando o Pix foi para outra pessoa.',
+  },
 ]
 
 const INSPECTION_FIELDS = [

@@ -187,6 +187,8 @@ de investigar a fundo ou implementar qualquer coisa "do zero".
 - IA é EXTERNA (ChatGPT): o sistema gera material PDF + prompt (`src/lib/inspectionPrompt.js`), operador importa o PDF do relatório e confirma.
 - Ao concluir: relatório anterior vai por e-mail (`api/inspections/archive.js`, Resend com Idempotency-Key) e SÓ depois é apagado; falha = fica "Falha" com botão de nova tentativa no Histórico. Fotos avulsas são apagadas após a confirmação (estão dentro do relatório).
 - E-mail de arquivamento em Configurações → Vistorias (hoje cleilogx@gmail.com; sem domínio próprio o Resend só entrega pro dono da conta).
+- Relatório final (30/11/2026): continua sendo gerado pelo ChatGPT; o modelo visual NB Prime Rent (cabeçalho, resumo executivo, indicadores de km, barra de revisão, quadro de condições, comparativo fotográfico, anexo 2 colunas, rodapé "Página X de Y", ressalva de IA) está na seção G de `src/lib/inspectionPrompt.js`. Seções A-F = critérios da análise. Dados extras vêm de `inspectionRules.js`: `inspectionCode` (VS-PLACA-AAAAMMDD), `dailyAverageKm`, `reviewReportFigures` (sem km negativo; barra só com `review_interval_km`), `companyOrDefault` ("NB Prime Rent" se Configurações vazio).
+- Limpeza de testes (30/11/2026): TST4V44, ABC1234 (HB20 de teste) e locatários TESTE removidos; cópia das linhas no esquema `backup_testes_20261130` (fora da API, RLS ligado). Arquivos do Storage apagados (só metadados no backup).
 
 ## Importar comprovante Pix (29/11/2026)
 

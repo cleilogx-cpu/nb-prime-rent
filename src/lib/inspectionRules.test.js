@@ -81,3 +81,25 @@ test('nomes de arquivo padronizados', () => {
   assert.equal(inspectionPhotoFileName('UIZ9D65', '2026-11-27', 7), 'VISTORIA_UIZ9D65_2026-11-27_FOTO07_PNEU_DIANTEIRO_ESQUERDO.jpg')
   assert.equal(PHOTO_SLOTS.length, 10)
 })
+
+test('relatório: número da vistoria, média diária e empresa padrão', async () => {
+  const { inspectionCode, dailyAverageKm, companyOrDefault } = await import('./inspectionRules.js')
+  assert.equal(inspectionCode('uiz-9d65', '2026-11-27'), 'VS-UIZ9D65-20261127')
+  assert.equal(dailyAverageKm(1150, 7), 164.3)
+  assert.equal(dailyAverageKm(null, 7), null)
+  assert.equal(dailyAverageKm(500, 0), null)
+  assert.equal(dailyAverageKm(-200, 7), null)
+  assert.equal(companyOrDefault(''), 'NB Prime Rent')
+  assert.equal(companyOrDefault('  '), 'NB Prime Rent')
+  assert.equal(companyOrDefault('Outra Locadora'), 'Outra Locadora')
+})
+
+test('relatório: revisão sem km negativo e barra só com dados coerentes', async () => {
+  const { reviewReportFigures, computeReviewStatus } = await import('./inspectionRules.js')
+  const vehicle = { next_review_km: 20000, review_interval_km: 10000, review_alert_km: 1000 }
+  assert.deepEqual(reviewReportFigures(computeReviewStatus(vehicle, 15000), 10000), { remainingKm: 5000, exceededKm: null, progressPercent: 50 })
+  assert.deepEqual(reviewReportFigures(computeReviewStatus(vehicle, 25000), 10000), { remainingKm: null, exceededKm: 5000, progressPercent: 100 })
+  assert.deepEqual(reviewReportFigures(computeReviewStatus(vehicle, 15000), null), { remainingKm: 5000, exceededKm: null, progressPercent: null })
+  assert.deepEqual(reviewReportFigures(computeReviewStatus(vehicle, 5000), 10000), { remainingKm: 15000, exceededKm: null, progressPercent: null })
+  assert.deepEqual(reviewReportFigures(computeReviewStatus({}, 15000), 10000), { remainingKm: null, exceededKm: null, progressPercent: null })
+})

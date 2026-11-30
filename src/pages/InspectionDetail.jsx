@@ -24,9 +24,13 @@ import {
   PHOTO_SOURCES,
   REQUIRED_PHOTOS,
   REVIEW_LEVEL,
+  companyOrDefault,
   computeKmProgress,
   computeReviewStatus,
+  dailyAverageKm,
+  inspectionCode,
   inspectionReportFileName,
+  reviewReportFigures,
 } from '../lib/inspectionRules.js'
 import { buildInspectionPrompt } from '../lib/inspectionPrompt.js'
 import { appendPreviousReport, buildInspectionMaterialPdf, loadPhotoAsJpeg } from '../lib/inspectionExportPdf.js'
@@ -193,6 +197,10 @@ export default function InspectionDetail() {
   }
 
   const notify = (type, text) => setMessage({ type, text })
+  const companyName = companyOrDefault(displayName || settings.company_name)
+  const reviewFigures = reviewReportFigures(review, vehicle?.review_interval_km)
+  const dailyAverage = dailyAverageKm(progress.kmDriven, progress.days)
+  const previousDateText = previousReport ? formatDate(previousReport.inspection_date) : inspection.previous_date ? formatDate(inspection.previous_date) : null
 
   const handleSave = async () => {
     if (form.km === '' || Number(form.km) <= 0) {
@@ -252,7 +260,7 @@ export default function InspectionDetail() {
   }
 
   const promptData = () => ({
-    company: displayName || settings.company_name || '',
+    company: companyName,
     vehicle: vehicle?.model,
     plate: inspection.plate,
     tenant: inspection.tenant_name,
@@ -262,14 +270,20 @@ export default function InspectionDetail() {
     previousKm: inspection.previous_km,
     kmDriven: progress.kmDriven,
     days: progress.days,
+    dailyAverage,
+    kmDecreased: progress.decreased,
     nextReviewKm: review?.nextKm,
-    remainingKm: review?.remainingKm,
+    remainingKm: reviewFigures.remainingKm,
+    exceededKm: reviewFigures.exceededKm,
+    reviewProgress: reviewFigures.progressPercent,
     reviewStatusLabel: review?.label,
     reviewMessage: review?.message,
     observations: form.observations,
     photoSource: PHOTO_SOURCES[form.photo_source],
     hasPreviousReport: Boolean(previousReport),
-    previousDate: previousReport ? formatDate(previousReport.inspection_date) : null,
+    previousDate: previousDateText,
+    code: inspectionCode(inspection.plate, inspection.inspection_date),
+    reportFileName: inspectionReportFileName(inspection.plate, inspection.inspection_date),
   })
 
   // Tudo que entra no material: mudou algo -> o PDF é montado de novo.
@@ -280,7 +294,7 @@ export default function InspectionDetail() {
     photos: photos.map((photo) => `${photo.id}:${photo.storage_path}`),
     previous: previousReport ? `${previousReport.id}:${previousReport.report_path}` : null,
     review: review ? [review.level, review.nextKm, review.remainingKm] : null,
-    company: displayName || settings.company_name || '',
+    company: companyName,
   })
 
   /** Devolve o PDF do material, montando (ou remontando) só quando preciso. */
@@ -310,22 +324,29 @@ export default function InspectionDetail() {
         title,
         prompt,
         review,
+        meta: {
+          code: inspectionCode(inspection.plate, inspection.inspection_date),
+          date: formatDate(inspection.inspection_date),
+          type: previousReport ? 'Comparativa' : 'Inicial',
+          vehicle: vehicle?.model || '',
+          plate: inspection.plate,
+          figures: { previousKm: inspection.previous_km, km: form.km || inspection.km, kmDriven: progress.kmDriven, days: progress.days, dailyAverage, decreased: progress.decreased },
+          reviewFigures,
+        },
         previous: previousReport
           ? { date: previousReport.inspection_date, km: previousReport.km, fileName: previousReport.report_filename || inspectionReportFileName(inspection.plate, previousReport.inspection_date) }
           : null,
         info: [
-          ['Empresa', displayName || settings.company_name || 'Não informada'],
-          ['Veículo', vehicle?.model || '—'],
+          ['Empresa', companyName],
+          ['Número da vistoria', inspectionCode(inspection.plate, inspection.inspection_date)],
+          ['Marca e modelo', vehicle?.model || 'Não informado'],
           ['Placa', inspection.plate],
-          ['Locatário', inspection.tenant_name || '—'],
-          ['Contrato', inspection.contract_number || '—'],
+          ['Locatário', inspection.tenant_name || 'Não informado'],
+          ['Contrato', inspection.contract_number || 'Não informado'],
           ['Data da vistoria', formatDate(inspection.inspection_date)],
-          ['Quilometragem anterior', kmText(inspection.previous_km)],
-          ['Quilometragem atual', kmText(form.km || inspection.km)],
-          ['Quilômetros percorridos', progress.kmDriven === null ? 'Não se aplica' : kmText(progress.kmDriven)],
-          ['Dias desde a vistoria anterior', progress.days === null ? 'Não se aplica' : String(progress.days)],
+          ['Data da vistoria anterior', previousDateText || 'Não se aplica (primeira vistoria)'],
           ['Origem das fotografias', PHOTO_SOURCES[form.photo_source]],
-          ['Observações do vistoriador', form.observations || 'Nenhuma'],
+          ['Observações encaminhadas', form.observations || 'Nenhuma'],
         ],
         photos: images,
       })
@@ -451,7 +472,7 @@ export default function InspectionDetail() {
         <p className="text-sm uppercase tracking-[0.35em] text-amber-300/80">Vistoria semanal · {isRemote ? 'Remota (pelo locatário) · ' : ''}{inspection.status}</p>
         <h2 className="mt-3 text-2xl font-semibold text-white">{inspection.plate} — {inspection.vehicle_model || vehicle?.model}</h2>
         <div className="mt-4 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
-          <p>Empresa: {displayName || settings.company_name || 'Não informada'}</p>
+          <p>Empresa: {companyName}</p>
           <p>Locatário: {inspection.tenant_name || '—'}</p>
           <p>Contrato: {inspection.contract_number || '—'}</p>
           <p>Data da vistoria: {formatDate(inspection.inspection_date)}</p>
@@ -463,7 +484,7 @@ export default function InspectionDetail() {
       {isRemote ? (
         <RemoteInspectionPanel
           inspection={inspection}
-          company={displayName || settings.company_name || ''}
+          company={companyName}
           photoCount={photoCount}
           onUpdated={(patch) => setInspection((current) => ({ ...current, ...patch }))}
           onReload={load}

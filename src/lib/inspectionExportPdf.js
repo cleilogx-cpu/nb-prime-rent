@@ -31,70 +31,176 @@ export async function loadPhotoAsJpeg(url) {
   return { dataUrl: canvas.toDataURL('image/jpeg', 0.92), width: canvas.width, height: canvas.height }
 }
 
+const NAVY = [11, 31, 58]
+const GOLD = [184, 150, 46]
+const LIGHT = [229, 231, 235]
+const MUTED = [107, 114, 128]
+const GREEN = [21, 128, 61]
+const AMBER = [180, 83, 9]
+const RED = [185, 28, 28]
+const REVIEW_COLORS = { normal: GREEN, agendar: AMBER, vencida: RED, sem_controle: MUTED }
+
 /**
  * PDF de ENTRADA para a análise do ChatGPT (não é o relatório final):
- * dados da vistoria, situação da revisão, prompt e as 10 fotos
- * identificadas, cada uma com data de captura (quando a foto trouxe) e data
- * de inserção no sistema, sem misturar com fotos de vistorias anteriores.
+ * cabeçalho NB Prime Rent, dados da vistoria, indicadores de quilometragem,
+ * revisão, prompt e as 10 fotos identificadas, cada uma com data de captura
+ * (quando a foto trouxe) e data de inserção no sistema, sem misturar com
+ * fotos de vistorias anteriores.
  */
-export function buildInspectionMaterialPdf({ title, info, review, previous, prompt, photos }) {
+export function buildInspectionMaterialPdf({ title, info, review, previous, prompt, photos, meta = {} }) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  const bottom = PAGE_HEIGHT - 16
   let y = MARGIN
 
   const ensure = (height) => {
-    if (y + height > PAGE_HEIGHT - MARGIN) {
+    if (y + height > bottom) {
       doc.addPage()
       y = MARGIN
     }
   }
-  const write = (text, { size = 10, style = 'normal', gap = 5, color = 0 } = {}) => {
+  const setColor = (color) => (Array.isArray(color) ? doc.setTextColor(...color) : doc.setTextColor(color))
+  const write = (text, { size = 9.5, style = 'normal', gap = 4.6, color = 20, x = MARGIN, width = CONTENT_WIDTH } = {}) => {
     doc.setFont('helvetica', style)
     doc.setFontSize(size)
-    if (Array.isArray(color)) {
-      doc.setTextColor(...color)
-    } else {
-      doc.setTextColor(color)
-    }
-    doc.splitTextToSize(String(text), CONTENT_WIDTH).forEach((line) => {
+    setColor(color)
+    doc.splitTextToSize(String(text), width).forEach((line) => {
       ensure(gap)
-      doc.text(line, MARGIN, y)
+      doc.text(line, x, y)
       y += gap
     })
     doc.setTextColor(0)
   }
-
-  write(title, { size: 15, style: 'bold', gap: 8 })
-  write('Documento de entrada para análise. Ainda NÃO é um relatório de análise concluído.', { size: 9, color: 110 })
-  y += 3
-
-  write('DADOS DA VISTORIA', { size: 11, style: 'bold', gap: 7 })
-  info.forEach(([label, value]) => write(`${label}: ${value}`))
-  y += 3
-
-  write('QUILOMETRAGEM E REVISÃO PREVENTIVA', { size: 11, style: 'bold', gap: 7 })
-  write(`Próxima revisão: ${km(review.nextKm)}`)
-  write(`Quilometragem restante para a revisão: ${review.remainingKm === null || review.remainingKm === undefined ? 'Não se aplica' : km(review.remainingKm)}`)
-  write(`Situação: ${review.label}`)
-  if (review.message) {
-    write(review.message, { style: 'bold', color: [180, 0, 0] })
+  const sectionTitle = (text) => {
+    ensure(16)
+    y += 2
+    write(text, { size: 10.5, style: 'bold', gap: 5, color: NAVY })
+    doc.setDrawColor(...GOLD)
+    doc.setLineWidth(0.4)
+    doc.line(MARGIN, y - 3, MARGIN + 22, y - 3)
+    y += 2
   }
-  y += 3
+
+  // Cabeçalho institucional
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(15)
+  setColor(NAVY)
+  doc.text('NB PRIME RENT', MARGIN, y + 5, { charSpace: 0.8 })
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(7.5)
+  setColor(GOLD)
+  doc.text('GESTÃO E MONITORAMENTO DE FROTA', MARGIN, y + 10, { charSpace: 0.4 })
+  const right = PAGE_WIDTH - MARGIN
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(9)
+  setColor(NAVY)
+  doc.text(title, right, y + 3.5, { align: 'right' })
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(7.5)
+  setColor(MUTED)
+  doc.text([`Nº ${meta.code || '—'}`, `Data: ${meta.date || '—'} · Tipo: ${meta.type || '—'}`, previous ? `Vistoria anterior: ${brDate(previous.date)}` : 'Primeira vistoria registrada'], right, y + 7.5, { align: 'right' })
+  y += 18
+  doc.setDrawColor(...GOLD)
+  doc.setLineWidth(0.6)
+  doc.line(MARGIN, y, right, y)
+  y += 5
+  write('Documento de entrada para a análise do ChatGPT. Ainda NÃO é o relatório final da vistoria.', { size: 8, color: MUTED })
+  y += 1
+
+  // Identificação (duas colunas rótulo / valor)
+  sectionTitle('DADOS DA VISTORIA')
+  const labelWidth = 48
+  info.forEach(([label, value], index) => {
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(8.8)
+    const lines = doc.splitTextToSize(String(value ?? 'Não informado'), CONTENT_WIDTH - labelWidth - 4)
+    const rowHeight = Math.max(6, lines.length * 4.2 + 2)
+    ensure(rowHeight)
+    if (index % 2 === 0) {
+      doc.setFillColor(247, 248, 250)
+      doc.rect(MARGIN, y - 4, CONTENT_WIDTH, rowHeight, 'F')
+    }
+    setColor(MUTED)
+    doc.text(String(label), MARGIN + 2, y)
+    setColor(20)
+    doc.text(lines, MARGIN + labelWidth, y)
+    y += rowHeight
+  })
+  doc.setTextColor(0)
+
+  // Indicadores de quilometragem
+  const figures = meta.figures
+  if (figures) {
+    sectionTitle('CONTROLE DE QUILOMETRAGEM')
+    const boxes = [
+      ['Km anterior', km(figures.previousKm)],
+      ['Km atual (declarada)', km(figures.km)],
+      ['Km percorridos', figures.kmDriven === null || figures.kmDriven === undefined ? '—' : km(figures.kmDriven)],
+      ['Intervalo', figures.days === null || figures.days === undefined ? '—' : `${figures.days} dia${figures.days === 1 ? '' : 's'}`],
+      ['Média diária', figures.dailyAverage === null || figures.dailyAverage === undefined ? '—' : `${Number(figures.dailyAverage).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km/dia`],
+    ]
+    const gap = 2.5
+    const boxWidth = (CONTENT_WIDTH - gap * (boxes.length - 1)) / boxes.length
+    ensure(20)
+    boxes.forEach(([label, value], index) => {
+      const x = MARGIN + index * (boxWidth + gap)
+      doc.setDrawColor(...LIGHT)
+      doc.setLineWidth(0.3)
+      doc.roundedRect(x, y - 3, boxWidth, 16, 1.5, 1.5, 'S')
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(10.5)
+      setColor(NAVY)
+      doc.text(value, x + boxWidth / 2, y + 4, { align: 'center', maxWidth: boxWidth - 2 })
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(6.8)
+      setColor(MUTED)
+      doc.text(label, x + boxWidth / 2, y + 9.5, { align: 'center' })
+    })
+    y += 18
+    if (figures.decreased) {
+      write('VALIDAR QUILOMETRAGEM — a quilometragem atual é menor que a da vistoria anterior.', { size: 8.5, style: 'bold', color: AMBER })
+    }
+  }
+
+  // Revisão preventiva
+  sectionTitle('REVISÃO PREVENTIVA')
+  const reviewFigures = meta.reviewFigures || {}
+  const reviewColor = REVIEW_COLORS[review.level] || MUTED
+  write(`Próxima revisão: ${km(review.nextKm)}   ·   ${reviewFigures.exceededKm !== null && reviewFigures.exceededKm !== undefined ? `Quilometragem excedida: ${km(reviewFigures.exceededKm)}` : `Quilometragem restante: ${reviewFigures.remainingKm === null || reviewFigures.remainingKm === undefined ? 'Não se aplica' : km(reviewFigures.remainingKm)}`}`)
+  write(`Situação: ${review.label}`, { style: 'bold', color: reviewColor })
+  if (reviewFigures.progressPercent !== null && reviewFigures.progressPercent !== undefined) {
+    ensure(8)
+    doc.setFillColor(...LIGHT)
+    doc.roundedRect(MARGIN, y - 2, CONTENT_WIDTH, 3, 1.2, 1.2, 'F')
+    doc.setFillColor(...reviewColor)
+    doc.roundedRect(MARGIN, y - 2, Math.max(3, (CONTENT_WIDTH * Math.min(100, reviewFigures.progressPercent)) / 100), 3, 1.2, 1.2, 'F')
+    y += 5
+    write(`${reviewFigures.progressPercent}% do intervalo até a próxima revisão`, { size: 7.5, color: MUTED })
+  }
+  if (review.message) {
+    write(review.message, { style: 'bold', color: RED })
+  }
 
   if (previous) {
-    write('RELATÓRIO ANTERIOR (anexado ao final deste documento)', { size: 11, style: 'bold', gap: 7 })
-    write(`Data da vistoria anterior: ${brDate(previous.date)}`)
-    write(`Quilometragem anterior: ${km(previous.km)}`)
+    sectionTitle('RELATÓRIO ANTERIOR (anexado ao final deste documento)')
+    write(`Data da vistoria anterior: ${brDate(previous.date)}   ·   Quilometragem anterior: ${km(previous.km)}`)
     write(`Arquivo: ${previous.fileName}`)
-    write('As fotografias e a análise anteriores estão dentro do relatório anterior. As fotos deste documento são TODAS da vistoria atual.', { size: 9, color: 90 })
-    y += 3
+    write('As fotografias e a análise anteriores estão dentro do relatório anterior. As fotos deste documento são TODAS da vistoria atual.', { size: 8, color: MUTED })
   }
 
-  write('PROMPT DE ANÁLISE', { size: 11, style: 'bold', gap: 7 })
-  write(prompt, { size: 8, gap: 3.6 })
+  sectionTitle('PROMPT DE ANÁLISE')
+  // Linha em branco do prompt vira só um respiro pequeno (economiza páginas).
+  String(prompt).split('\n').forEach((line) => {
+    if (line.trim() === '') {
+      y += 1.4
+      return
+    }
+    write(line, { size: 7.8, gap: 3.5, color: 30 })
+  })
 
-  doc.addPage()
-  y = MARGIN
-  write('ANEXO FOTOGRÁFICO — VISTORIA ATUAL', { size: 13, style: 'bold', gap: 8 })
+  // Fotos continuam na mesma página quando cabem (sem página quase vazia).
+  y += 4
+  ensure(135)
+  sectionTitle('ANEXO FOTOGRÁFICO — VISTORIA ATUAL')
 
   PHOTO_SLOTS.forEach((slot) => {
     const photo = photos.find((item) => item.slot === slot.slot)
@@ -104,35 +210,46 @@ export function buildInspectionMaterialPdf({ title, info, review, previous, prom
     if (photo?.image) {
       const ratio = photo.image.height / photo.image.width
       height = Math.min(maxHeight, width * ratio)
+      // Sobrou espaço razoável na página: a foto encolhe um pouco pra caber
+      // (a imagem embutida continua com a resolução original).
+      const available = bottom - y - 18
+      if (available >= 70 && available < height) {
+        height = available
+      }
       width = height / ratio
     }
     ensure(height + 18)
-    write(`${slot.label} (${slot.group})`, { size: 10, style: 'bold', gap: 5 })
-    write(`Captura (dados da própria foto): ${photo?.captured_at ? brDateTime(photo.captured_at) : 'não informada pela foto'}${photo?.gps_lat !== null && photo?.gps_lat !== undefined ? ` · Local: ${Number(photo.gps_lat).toFixed(5)}, ${Number(photo.gps_lng).toFixed(5)}` : ''} · Inserida no sistema: ${brDateTime(photo?.uploaded_at)}`, { size: 7.5, gap: 4, color: 90 })
+    write(`${slot.label} (${slot.group})`, { size: 10, style: 'bold', gap: 5, color: NAVY })
+    write(`Captura (dados da própria foto): ${photo?.captured_at ? brDateTime(photo.captured_at) : 'não informada pela foto'}${photo?.gps_lat !== null && photo?.gps_lat !== undefined ? ` · Local: ${Number(photo.gps_lat).toFixed(5)}, ${Number(photo.gps_lng).toFixed(5)}` : ''} · Inserida no sistema: ${brDateTime(photo?.uploaded_at)}`, { size: 7.5, gap: 4, color: MUTED })
     if (photo?.image) {
       doc.addImage(photo.image.dataUrl, 'JPEG', MARGIN + (CONTENT_WIDTH - width) / 2, y, width, height)
       y += height + 6
     } else {
-      write('FOTO AUSENTE', { style: 'bold', color: [180, 0, 0] })
+      write('FOTO AUSENTE', { style: 'bold', color: RED })
       y += 4
     }
   })
 
   if (previous) {
-    doc.addPage()
-    y = MARGIN
-    write('RELATÓRIO DA VISTORIA ANTERIOR', { size: 13, style: 'bold', gap: 8 })
+    y += 4
+    ensure(30)
+    sectionTitle('RELATÓRIO DA VISTORIA ANTERIOR')
     write(`Data da vistoria anterior: ${brDate(previous.date)} — Quilometragem anterior: ${km(previous.km)}`)
-    write('As páginas seguintes reproduzem o relatório da vistoria anterior, apenas para comparação. As fotografias das páginas anteriores a esta são TODAS da vistoria atual.', { size: 9, color: 90 })
+    write('As páginas seguintes reproduzem o relatório da vistoria anterior, apenas para comparação. As fotografias das páginas anteriores a esta são TODAS da vistoria atual.', { size: 8.5, color: MUTED })
   }
 
   const total = doc.internal.getNumberOfPages()
+  const footerLeft = ['NB PRIME RENT', meta.vehicle, meta.plate, meta.date ? `Vistoria de ${meta.date}` : null].filter(Boolean).join(' · ')
   for (let page = 1; page <= total; page += 1) {
     doc.setPage(page)
+    doc.setDrawColor(...LIGHT)
+    doc.setLineWidth(0.3)
+    doc.line(MARGIN, PAGE_HEIGHT - 11, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 11)
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(7)
-    doc.setTextColor(140)
-    doc.text(`${title} — página ${page} de ${total}`, PAGE_WIDTH / 2, PAGE_HEIGHT - 7, { align: 'center' })
+    setColor(MUTED)
+    doc.text(footerLeft, MARGIN, PAGE_HEIGHT - 7)
+    doc.text(`Página ${page} de ${total}`, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 7, { align: 'right' })
     doc.setTextColor(0)
   }
 

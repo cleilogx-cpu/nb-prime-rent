@@ -1,7 +1,9 @@
 /**
  * Vistoria remota por link (regras puras, usadas no navegador e no
- * servidor -- api/remote-inspection.js). Sem dependências.
+ * servidor -- api/remote-inspection.js).
  */
+
+import { companyOrDefault } from './inspectionRules.js'
 
 export const LINK_VALIDITY_HOURS = 24
 export const REMOTE_ROUTE = '/vistoria-remota'
@@ -168,7 +170,7 @@ export function buildRemoteWhatsAppMessage({ tenantName, model, plate, link, com
     link,
     '',
     'Agradecemos pela colaboração.',
-    company || '',
+    companyOrDefault(company),
   ]
     .join('\n')
     .trim()

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { LINK_PROBLEM_MESSAGE, evaluateLink, isValidTokenFormat } from '../src/lib/remoteInspection.js'
+import { companyOrDefault } from '../src/lib/inspectionRules.js'
 
 const BUCKET = 'documents'
 const REQUIRED_PHOTOS = 10
@@ -69,7 +70,7 @@ export default async function handler(req, res) {
         }),
       )
       return send(res, 200, {
-        company: settings?.company_trade_name || settings?.company_name || '',
+        company: companyOrDefault(settings?.company_trade_name || settings?.company_name),
         tenantName: inspection.tenant_name || '',
         model: inspection.vehicle_model || '',
         plate: inspection.plate || '',

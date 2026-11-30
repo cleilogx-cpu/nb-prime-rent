@@ -155,3 +155,53 @@ export function inspectionPhotoFileName(plate, inspectionDate, slot, extension =
   const safePlate = String(plate || 'VEICULO').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
   return `VISTORIA_${safePlate}_${inspectionDate}_FOTO${String(slot).padStart(2, '0')}_${info?.code || 'FOTO'}.${extension}`
 }
+
+/** Nome usado nos documentos de vistoria quando a empresa não foi preenchida em Configurações. */
+export const DEFAULT_COMPANY_NAME = 'NB Prime Rent'
+
+export function companyOrDefault(name) {
+  const value = String(name ?? '').trim()
+  return value || DEFAULT_COMPANY_NAME
+}
+
+/** Número identificador da vistoria: VS-UIZ9D65-20261127. */
+export function inspectionCode(plate, inspectionDate) {
+  const safePlate = String(plate || 'VEICULO').replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+  return `VS-${safePlate}-${String(inspectionDate || '').slice(0, 10).replace(/-/g, '')}`
+}
+
+/** Média de km por dia entre as vistorias (null sem base: sem anterior, 0 dias ou km menor). */
+export function dailyAverageKm(kmDriven, days) {
+  const driven = toNumber(kmDriven)
+  const interval = toNumber(days)
+  if (driven === null || interval === null || interval <= 0 || driven < 0) {
+    return null
+  }
+  return Math.round((driven / interval) * 10) / 10
+}
+
+/**
+ * Números da revisão para o relatório, sem km negativo:
+ * - remainingKm: quanto falta (null se vencida);
+ * - exceededKm: quanto passou (só quando vencida);
+ * - progressPercent: avanço desde a última revisão, só quando há
+ *   intervalo cadastrado e os números são coerentes (senão null = sem barra).
+ */
+export function reviewReportFigures(review, intervalKm) {
+  if (!review || review.level === REVIEW_LEVEL.NONE || review.remainingKm === null || review.remainingKm === undefined) {
+    return { remainingKm: null, exceededKm: null, progressPercent: null }
+  }
+  const overdue = review.level === REVIEW_LEVEL.OVERDUE
+  const interval = toNumber(intervalKm)
+  let progressPercent = null
+  if (overdue) {
+    progressPercent = 100
+  } else if (interval && interval > 0 && review.remainingKm <= interval) {
+    progressPercent = Math.round(((interval - review.remainingKm) / interval) * 100)
+  }
+  return {
+    remainingKm: overdue ? null : review.remainingKm,
+    exceededKm: overdue ? Math.abs(review.remainingKm) : null,
+    progressPercent,
+  }
+}

@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Camera, CheckCircle2, Download, Eye, FileText, ImagePlus, Trash2, Upload } from 'lucide-react'
 import LoadingScreen from '../components/LoadingScreen.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
+import RemoteInspectionPanel from '../components/RemoteInspectionPanel.jsx'
 import { useCompany } from '../hooks/useCompany.js'
 import {
   concludeInspection,
@@ -434,7 +435,10 @@ export default function InspectionDetail() {
     navigate('/vistorias')
   }
 
-  const canEditPhotos = isDraft
+  // Vistoria remota: enquanto o locatário não envia, km e fotos são dele.
+  const isRemote = inspection.mode === 'remota'
+  const remoteWaiting = isRemote && isDraft && !inspection.remote_submitted_at
+  const canEditPhotos = isDraft && !remoteWaiting
   const reviewAlert = review && (review.level === REVIEW_LEVEL.SCHEDULE || review.level === REVIEW_LEVEL.OVERDUE)
 
   return (
@@ -444,7 +448,7 @@ export default function InspectionDetail() {
       </button>
 
       <div className="rounded-[32px] border border-white/10 bg-slate-900/80 p-6 shadow-xl shadow-black/30">
-        <p className="text-sm uppercase tracking-[0.35em] text-amber-300/80">Vistoria semanal · {inspection.status}</p>
+        <p className="text-sm uppercase tracking-[0.35em] text-amber-300/80">Vistoria semanal · {isRemote ? 'Remota (pelo locatário) · ' : ''}{inspection.status}</p>
         <h2 className="mt-3 text-2xl font-semibold text-white">{inspection.plate} — {inspection.vehicle_model || vehicle?.model}</h2>
         <div className="mt-4 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
           <p>Empresa: {displayName || settings.company_name || 'Não informada'}</p>
@@ -456,6 +460,16 @@ export default function InspectionDetail() {
         </div>
       </div>
 
+      {isRemote ? (
+        <RemoteInspectionPanel
+          inspection={inspection}
+          company={displayName || settings.company_name || ''}
+          photoCount={photoCount}
+          onUpdated={(patch) => setInspection((current) => ({ ...current, ...patch }))}
+          onReload={load}
+        />
+      ) : null}
+
       {message.text ? (
         <p role={message.type === 'error' ? 'alert' : 'status'} className={`rounded-2xl border px-4 py-3 text-sm ${message.type === 'error' ? 'border-rose-500/30 bg-rose-500/10 text-rose-200' : 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'}`}>
           {message.text}
@@ -466,7 +480,7 @@ export default function InspectionDetail() {
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block space-y-2">
             <span className="text-sm text-slate-300">Quilometragem atual *</span>
-            <input type="number" inputMode="numeric" className={`${inputClass} no-spinner`} disabled={!isDraft} value={form.km} onWheel={(event) => event.currentTarget.blur()} onChange={(event) => { setForm((current) => ({ ...current, km: event.target.value })); setKmConfirmed(false) }} />
+            <input type="number" inputMode="numeric" className={`${inputClass} no-spinner`} disabled={!isDraft || remoteWaiting} value={form.km} onWheel={(event) => event.currentTarget.blur()} onChange={(event) => { setForm((current) => ({ ...current, km: event.target.value })); setKmConfirmed(false) }} />
           </label>
           <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-3 text-sm text-slate-300">
             <p>Anterior: {kmText(inspection.previous_km)}</p>
@@ -482,7 +496,7 @@ export default function InspectionDetail() {
         ) : null}
         <label className="mt-4 block space-y-2">
           <span className="text-sm text-slate-300">Origem das fotografias</span>
-          <select className={inputClass} disabled={!isDraft} value={form.photo_source} onChange={(event) => setForm((current) => ({ ...current, photo_source: event.target.value }))}>
+          <select className={inputClass} disabled={!isDraft || remoteWaiting} value={form.photo_source} onChange={(event) => setForm((current) => ({ ...current, photo_source: event.target.value }))}>
             {Object.entries(PHOTO_SOURCES).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
@@ -496,9 +510,9 @@ export default function InspectionDetail() {
         ) : null}
         <label className="mt-4 block space-y-2">
           <span className="text-sm text-slate-300">Observações do vistoriador</span>
-          <textarea rows={3} className={inputClass} disabled={!isDraft} value={form.observations} onChange={(event) => setForm((current) => ({ ...current, observations: event.target.value }))} />
+          <textarea rows={3} className={inputClass} disabled={!isDraft || remoteWaiting} value={form.observations} onChange={(event) => setForm((current) => ({ ...current, observations: event.target.value }))} />
         </label>
-        {isDraft ? (
+        {isDraft && !remoteWaiting ? (
           <button type="button" className={`${primaryClass} mt-4`} disabled={busy === 'save'} onClick={handleSave}>
             {busy === 'save' ? 'Salvando…' : 'Salvar rascunho'}
           </button>
@@ -545,7 +559,7 @@ export default function InspectionDetail() {
         ))}
       </Section>
 
-      {!isDone ? (
+      {!isDone && !remoteWaiting ? (
         <Section title="Material para o ChatGPT" subtitle="Documento com os dados, as 10 fotos e o prompt de análise. Basta anexar no ChatGPT.">
           <div className="flex flex-wrap gap-2">
             <button type="button" className={primaryClass} disabled={busy === 'export' || photoCount < REQUIRED_PHOTOS} onClick={viewMaterial}>

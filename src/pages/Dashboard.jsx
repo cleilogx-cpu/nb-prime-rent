@@ -290,7 +290,24 @@ export default function Dashboard() {
                 to={item.inspectionId ? `/vistorias/${item.inspectionId}` : `/vistorias?veiculo=${item.vehicleId}`}
                 className="block min-h-14 rounded-2xl border border-white/10 bg-slate-950/70 px-4 py-3 text-sm transition hover:border-amber-300/30"
               >
-                <p className="font-medium text-white">{item.name}</p>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <p className="font-medium text-white">{item.name}</p>
+                  {item.schedule ? (
+                    <span className="rounded-full border border-white/10 bg-slate-900 px-2.5 py-0.5 text-[11px] font-semibold text-sky-200">{item.schedule.label}</span>
+                  ) : null}
+                </div>
+                {item.tenantName ? (
+                  <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                    <span>Locatário: {item.tenantName}</span>
+                    {item.phone ? (
+                      <span className="inline-flex items-center gap-1">
+                        {item.phone}
+                        <WhatsAppLink phone={item.phone} message={`Olá, ${item.tenantName}! Sobre a vistoria do veículo ${item.model || ''}, placa ${item.plate}.`} />
+                      </span>
+                    ) : null}
+                    {item.schedule?.dueDate ? <span>Data prevista: {formatDate(item.schedule.dueDate)}</span> : null}
+                  </p>
+                ) : null}
                 <ul className="mt-2 space-y-1 text-xs text-amber-300/90">
                   {item.messages.map((text) => (
                     <li key={text}>⚠ {text}</li>

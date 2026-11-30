@@ -7,11 +7,17 @@ import {
   INSPECTION_STATUS,
   REVIEW_LEVEL,
   SCHEDULE_STATUS,
-  computeInspectionSchedule,
   computeReviewStatus,
   inspectionReportFileName,
 } from '../lib/inspectionRules.js'
 import { getCompanySettings } from './settingsService.js'
+import {
+  LINK_VALIDITY_HOURS,
+  REMOTE_STATUS,
+  computeRemoteSchedule,
+  generateLinkToken,
+  scheduledDates,
+} from '../lib/remoteInspection.js'
 
 const TABLE = 'vehicle_inspections'
 const PHOTOS = 'vehicle_inspection_photos'
@@ -39,11 +45,11 @@ export async function listInspectionOverview() {
     supabase.from('vehicles').select('*').order('plate'),
     supabase
       .from('rentals')
-      .select('id, vehicle_id, start_date, status, tenant_id, contract_id, tenants(full_name), contracts(contract_number)')
+      .select('id, vehicle_id, start_date, status, tenant_id, contract_id, tenants(full_name, phone), contracts(contract_number)')
       .eq('status', 'Ativa'),
     supabase
       .from(TABLE)
-      .select('id, vehicle_id, status, inspection_date, km, concluded_at, report_path, report_filename, archive_status, archive_error, report_deleted_at, exported_at')
+      .select('id, vehicle_id, status, inspection_date, km, concluded_at, report_path, report_filename, archive_status, archive_error, report_deleted_at, exported_at, mode, scheduled_date, link_sent_at, remote_submitted_at')
       .order('inspection_date', { ascending: false })
       .order('created_at', { ascending: false }),
     getCompanySettings(),
@@ -55,6 +61,7 @@ export async function listInspectionOverview() {
   }
 
   const intervalDays = Number(settingsResult.data?.inspection_interval_days) || DEFAULT_INSPECTION_INTERVAL_DAYS
+  const settings = settingsResult.data || {}
   const today = todayLocalISO()
   const inspections = inspectionsResult.data ?? []
 
@@ -67,15 +74,19 @@ export async function listInspectionOverview() {
     const currentReport = concluded.find((item) => item.archive_status === ARCHIVE_STATUS.CURRENT && item.report_path) || null
     const archivePending = own.filter((item) => [ARCHIVE_STATUS.PENDING, ARCHIVE_STATUS.FAILED].includes(item.archive_status))
     const lastKm = lastConcluded?.km ?? null
-    const schedule = rental
-      ? computeInspectionSchedule({
+    // Agenda (Configurações -> Vistorias): só veículos com locação ativa e
+    // nunca antes da data de implantação.
+    const dates = rental
+      ? scheduledDates({
+          frequency: settings.inspection_frequency,
+          reference: settings.inspection_reference,
+          weekday: settings.inspection_weekday,
+          startDate: settings.inspection_schedule_start,
           rentalStartDate: rental.start_date,
-          lastConcludedDate: lastConcluded?.inspection_date || null,
-          intervalDays,
-          openInspection,
           today,
         })
       : null
+    const schedule = rental ? { ...computeRemoteSchedule({ schedule: dates, inspections: own, today }), scheduled: dates } : null
     const review = computeReviewStatus(vehicle, Math.max(Number(vehicle.current_km || 0), Number(lastKm || 0)) || null)
 
     return { vehicle, rental, lastConcluded, openInspection, currentReport, archivePending, schedule, review, lastKm, count: own.length }
@@ -94,10 +105,15 @@ export function buildInspectionPendencies(rows) {
     const name = `${row.vehicle.plate} — ${row.vehicle.model || ''}`.trim()
     const messages = []
 
+    let scheduleStatus = null
     if (row.schedule) {
-      if (row.schedule.status === SCHEDULE_STATUS.LATE) messages.push(`Vistoria semanal atrasada há ${row.schedule.daysLate} dia${row.schedule.daysLate === 1 ? '' : 's'}.`)
-      if (row.schedule.status === SCHEDULE_STATUS.TODAY) messages.push('Vistoria semanal prevista para hoje.')
+      const due = row.schedule.dueDate ? row.schedule.dueDate.split('-').reverse().join('/') : ''
+      if (row.schedule.status === REMOTE_STATUS.AWAITING_LINK) messages.push(`Vistoria prevista para ${due}: aguardando envio do link.`)
+      if (row.schedule.status === REMOTE_STATUS.AWAITING_TENANT) messages.push(`Vistoria prevista para ${due}: aguardando vistoria do locatário.`)
+      if (row.schedule.status === REMOTE_STATUS.LATE) messages.push(`Vistoria prevista para ${due}: atrasada há ${row.schedule.daysLate} dia${row.schedule.daysLate === 1 ? '' : 's'}.`)
+      if (row.schedule.status === REMOTE_STATUS.RECEIVED) messages.push('Vistoria recebida do locatário — aguardando análise.')
       if (row.schedule.status === SCHEDULE_STATUS.AWAITING_REPORT) messages.push('Aguardando importação do relatório do ChatGPT.')
+      if (row.schedule.status !== 'em_dia') scheduleStatus = row.schedule
     }
     if (row.archivePending.length > 0) {
       messages.push('Arquivamento por e-mail do relatório anterior pendente.')
@@ -112,7 +128,17 @@ export function buildInspectionPendencies(rows) {
     }
 
     if (messages.length > 0) {
-      items.push({ vehicleId: row.vehicle.id, inspectionId: row.openInspection?.id || null, name, messages })
+      items.push({
+        vehicleId: row.vehicle.id,
+        inspectionId: row.openInspection?.id || null,
+        name,
+        messages,
+        plate: row.vehicle.plate,
+        model: row.vehicle.model,
+        tenantName: row.rental?.tenants?.full_name || null,
+        phone: row.rental?.tenants?.phone || null,
+        schedule: scheduleStatus,
+      })
     }
   })
   return items
@@ -144,7 +170,7 @@ export async function listVehicleInspections(vehicleId) {
  * placa vêm dos cadastros existentes e ficam gravados também como texto,
  * pra o histórico continuar correto depois de uma troca de locatário.
  */
-export async function createInspection(row) {
+export async function createInspection(row, { mode = 'presencial', scheduledDate = null } = {}) {
   const user = await currentUser()
   const { data: previous } = await supabase
     .from(TABLE)
@@ -170,7 +196,9 @@ export async function createInspection(row) {
       previous_inspection_id: previous?.id ?? null,
       previous_km: previous?.km ?? null,
       previous_date: previous?.inspection_date ?? null,
-      photo_source: 'presencial',
+      photo_source: mode === 'remota' ? 'locatario' : 'presencial',
+      mode,
+      scheduled_date: scheduledDate,
       status: INSPECTION_STATUS.DRAFT,
       created_by: user?.id ?? null,
       created_by_email: user?.email ?? null,
@@ -203,7 +231,7 @@ export async function discardDraftInspection(inspection) {
   return { error }
 }
 
-async function prepareImage(file) {
+export async function prepareImage(file) {
   const buffer = await file.arrayBuffer()
   const metadata = file.type === 'image/jpeg' || file.type === 'image/jpg' ? readExifMetadata(buffer) : { capturedAt: null, gpsLat: null, gpsLng: null }
 
@@ -459,3 +487,81 @@ export async function registerReviewDone(vehicle, { reviewKm, reviewDate, nextKm
 }
 
 export { REVIEW_LEVEL }
+
+// ---------- Vistoria remota por link ----------
+const LINKS = 'vehicle_inspection_links'
+
+/** Link válido (não revogado/usado e dentro da validade) da vistoria, se houver. */
+export async function getActiveInspectionLink(inspectionId) {
+  const { data } = await supabase
+    .from(LINKS)
+    .select('*')
+    .eq('inspection_id', inspectionId)
+    .is('revoked_at', null)
+    .is('used_at', null)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  return data && new Date(data.expires_at).getTime() > Date.now() ? data : null
+}
+
+/** Gera um link novo (vale 1 dia); o anterior, se houver, é revogado. */
+export async function createInspectionLink(inspectionId) {
+  const user = await currentUser()
+  const now = new Date()
+  await supabase.from(LINKS).update({ revoked_at: now.toISOString() }).eq('inspection_id', inspectionId).is('revoked_at', null).is('used_at', null)
+  const { data, error } = await supabase
+    .from(LINKS)
+    .insert({
+      inspection_id: inspectionId,
+      token: generateLinkToken(),
+      expires_at: new Date(now.getTime() + LINK_VALIDITY_HOURS * 3600 * 1000).toISOString(),
+      created_by: user?.id ?? null,
+    })
+    .select('*')
+    .single()
+  if (!error) {
+    // Link novo ainda não foi enviado ao locatário.
+    await supabase.from(TABLE).update({ link_sent_at: null }).eq('id', inspectionId).is('remote_submitted_at', null)
+  }
+  return { data, error }
+}
+
+export async function revokeInspectionLink(inspectionId) {
+  const { error } = await supabase
+    .from(LINKS)
+    .update({ revoked_at: new Date().toISOString() })
+    .eq('inspection_id', inspectionId)
+    .is('revoked_at', null)
+    .is('used_at', null)
+  if (!error) {
+    await supabase.from(TABLE).update({ link_sent_at: null }).eq('id', inspectionId).is('remote_submitted_at', null)
+  }
+  return { error }
+}
+
+/** Abrir o WhatsApp não prova o envio: o administrador confirma aqui. */
+export async function markInspectionLinkSent(inspectionId) {
+  const { data, error } = await supabase
+    .from(TABLE)
+    .update({ link_sent_at: new Date().toISOString() })
+    .eq('id', inspectionId)
+    .select('*')
+    .single()
+  return { data, error }
+}
+
+/** Cria a vistoria remota (data programada, se houver) e já gera o link. */
+export async function createRemoteInspection(row) {
+  const scheduledDate = row.schedule?.scheduled?.current || null
+  const { data, error } = await createInspection(row, { mode: 'remota', scheduledDate })
+  if (error || !data) return { data, error }
+  const { error: linkError } = await createInspectionLink(data.id)
+  return { data, error: linkError }
+}
+
+export async function getTenantPhone(tenantId) {
+  if (!tenantId) return null
+  const { data } = await supabase.from('tenants').select('phone').eq('id', tenantId).maybeSingle()
+  return data?.phone || null
+}

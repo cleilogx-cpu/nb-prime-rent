@@ -63,7 +63,7 @@ export default function SettingsSection({ title, description, fields, note }) {
     const patch = {}
     fields.forEach((field) => {
       const text = String(values[field.name] ?? '').trim()
-      patch[field.name] = field.type === 'number' ? Number(text) : text || null
+      patch[field.name] = field.type === 'number' || field.numeric ? Number(text) : text || null
     })
 
     setSaving(true)
@@ -95,7 +95,18 @@ export default function SettingsSection({ title, description, fields, note }) {
               {field.label}
               {field.required ? ' *' : ''}
             </span>
-            {field.type === 'textarea' ? (
+            {field.type === 'select' ? (
+              <select
+                value={String(valueOf(field.name))}
+                onChange={(event) => handleChange(field.name, event.target.value)}
+                disabled={saving}
+                className={inputClass}
+              >
+                {field.options.map((option) => (
+                  <option key={option.value} value={String(option.value)}>{option.label}</option>
+                ))}
+              </select>
+            ) : field.type === 'textarea' ? (
               <textarea
                 rows={3}
                 value={valueOf(field.name)}

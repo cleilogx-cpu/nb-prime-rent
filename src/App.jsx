@@ -15,6 +15,7 @@ import Help from './pages/Help.jsx'
 import Inspections from './pages/Inspections.jsx'
 import InspectionDetail from './pages/InspectionDetail.jsx'
 import Settings from './pages/Settings.jsx'
+import RemoteInspection from './pages/RemoteInspection.jsx'
 import AdminRoute from './components/AdminRoute.jsx'
 import PlaceholderPage from './pages/PlaceholderPage.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
@@ -26,6 +27,8 @@ function App() {
         <CompanyProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
+          {/* Página pública do locatário: sem login, o servidor valida o link. */}
+          <Route path="/vistoria-remota/:token" element={<RemoteInspection />} />
 
           <Route
             path="/"

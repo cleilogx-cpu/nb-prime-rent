@@ -21,6 +21,10 @@ export const EMPTY_SETTINGS = {
   late_interest_percent_month: CONTRACT_DEFAULTS.lateInterestPercentMonth,
   min_cnh_validity_days: 30,
   inspection_interval_days: 7,
+  inspection_frequency: 'semanal',
+  inspection_reference: 'dia_fixo',
+  inspection_weekday: 1,
+  inspection_schedule_start: null,
   inspection_archive_email: '',
   pix_receiver_names: '',
 }
@@ -57,6 +61,11 @@ export async function saveCompanySettings(patch) {
       values[field] = patch[field]
     }
   })
+
+  // Periodicidade em dias acompanha a escolha semanal/quinzenal.
+  if ('inspection_frequency' in values) {
+    values.inspection_interval_days = values.inspection_frequency === 'quinzenal' ? 14 : 7
+  }
 
   const { data, error } = await supabase
     .from(TABLE)

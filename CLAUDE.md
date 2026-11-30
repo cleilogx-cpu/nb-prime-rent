@@ -195,3 +195,11 @@ de investigar a fundo ou implementar qualquer coisa "do zero".
 - Abre o MESMO `PaymentForm` (prop `pixImport`) — salva por `createPaymentWithDestinationRules`, sem fluxo financeiro novo. Exige checkbox "conferi no extrato".
 - Duplicidade: `rental_payments.pix_transaction_id` com índice único parcial (não cancelados) — migração 016 (rodada). Sem ID: alerta por valor+data+pagador/locação.
 - Recebedores aceitos: `company_settings.pix_receiver_names` (Configurações → Preferências), um por linha.
+
+## Vistoria remota por link (30/11/2026)
+
+- Vistoria `mode` 'presencial' (como antes) ou 'remota'. Remota: admin gera link (`vehicle_inspection_links`, token 43 chars base64url, 1 dia, um válido por vistoria, revogar/gerar novo) e manda pelo WhatsApp (wa.me ou "Copiar link"); "Marquei como enviado" grava `link_sent_at` (abrir WhatsApp não conta). Migração 017 (rodada).
+- Página pública `#/vistoria-remota/:token` (`src/pages/RemoteInspection.jsx`, fora do ProtectedRoute). Locatário NUNCA toca o banco: tudo via `api/remote-inspection.js` (actions load/save/upload-url/register-photo/submit), que revalida o link a cada chamada (`evaluateLink`: revogado, expirado, usado, concluída, locação não Ativa). Fotos sobem com `createSignedUploadUrl` direto pro bucket privado, caminho `inspections/<id>/remoto-NN-uuid.jpg`.
+- Câmera: `<input capture="environment">` + recusa foto com EXIF anterior a 60 min (`isPhotoTooOld`) — proteção, não garantia. Envio único (`used_at`), depois `remote_submitted_at` e e-mail de aviso (Resend, mesmo e-mail do arquivamento).
+- Agenda: Configurações → Vistorias (semanal/quinzenal, dia fixo/início da locação, dia da semana; `inspection_schedule_start` = implantação, nada antes). `scheduledDates` + `computeRemoteSchedule` em `src/lib/remoteInspection.js` substituíram a agenda antiga na lista e no Dashboard (status: aguardando envio, aguardando locatário, atrasada = passou 1 dia, recebida).
+- Depois de recebida, segue o fluxo normal (rascunho → material ChatGPT → relatório → concluir/arquivar).

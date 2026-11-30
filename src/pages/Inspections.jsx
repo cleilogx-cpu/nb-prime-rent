@@ -1,24 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Camera, ClipboardList, FileText, History, Wrench, X } from 'lucide-react'
+import { Camera, ClipboardList, FileText, History, Send, Wrench, X } from 'lucide-react'
 import LoadingScreen from '../components/LoadingScreen.jsx'
 import ReviewDoneDialog from '../components/ReviewDoneDialog.jsx'
 import {
   archiveInspectionReport,
   createInspection,
+  createRemoteInspection,
   getFileUrl,
   listInspectionOverview,
   listVehicleInspections,
 } from '../services/inspectionsService.js'
 import { ARCHIVE_STATUS, REVIEW_LEVEL, SCHEDULE_STATUS } from '../lib/inspectionRules.js'
+import { REMOTE_STATUS } from '../lib/remoteInspection.js'
 import { formatDate } from '../lib/format.js'
 
 const km = (value) => (value === null || value === undefined || value === '' ? 'Não registrada' : `${Number(value).toLocaleString('pt-BR')} km`)
 
 function scheduleStyle(status) {
-  if (status === SCHEDULE_STATUS.LATE) return 'border-rose-400/20 bg-rose-500/10 text-rose-200'
-  if (status === SCHEDULE_STATUS.TODAY) return 'border-amber-300/20 bg-amber-300/10 text-amber-200'
-  if (status === SCHEDULE_STATUS.AWAITING_REPORT) return 'border-sky-400/20 bg-sky-500/10 text-sky-200'
+  if (status === SCHEDULE_STATUS.LATE || status === REMOTE_STATUS.LATE) return 'border-rose-400/20 bg-rose-500/10 text-rose-200'
+  if (status === SCHEDULE_STATUS.TODAY || status === REMOTE_STATUS.AWAITING_LINK) return 'border-amber-300/20 bg-amber-300/10 text-amber-200'
+  if (status === SCHEDULE_STATUS.AWAITING_REPORT || status === REMOTE_STATUS.AWAITING_TENANT || status === REMOTE_STATUS.RECEIVED) return 'border-sky-400/20 bg-sky-500/10 text-sky-200'
   return 'border-emerald-400/20 bg-emerald-500/10 text-emerald-200'
 }
 
@@ -159,13 +161,13 @@ export default function Inspections() {
     return focusVehicle ? [...ordered.filter((row) => row.vehicle.id === focusVehicle), ...ordered.filter((row) => row.vehicle.id !== focusVehicle)] : ordered
   }, [rows, showAll, focusVehicle])
 
-  const handleNew = async (row) => {
+  const handleNew = async (row, mode = 'presencial') => {
     if (row.openInspection) {
       navigate(`/vistorias/${row.openInspection.id}`)
       return
     }
     setCreatingId(row.vehicle.id)
-    const { data, error: createError } = await createInspection(row)
+    const { data, error: createError } = mode === 'remota' ? await createRemoteInspection(row) : await createInspection(row)
     setCreatingId(null)
     if (createError || !data) {
       setError(createError?.message || 'Não foi possível abrir a vistoria.')
@@ -242,11 +244,23 @@ export default function Inspections() {
               {row.archivePending.length ? <p className="mt-3 text-sm text-rose-300">Arquivamento por e-mail pendente — veja o histórico.</p> : null}
 
               <div className="mt-5 flex flex-wrap gap-2">
-                {row.rental ? (
-                  <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-amber-300/20 bg-amber-300/15 px-3 py-2 text-sm font-semibold text-amber-200 disabled:opacity-50" disabled={creatingId === row.vehicle.id} onClick={() => handleNew(row)}>
+                {row.rental && row.openInspection ? (
+                  <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-amber-300/20 bg-amber-300/15 px-3 py-2 text-sm font-semibold text-amber-200" onClick={() => handleNew(row)}>
                     <Camera size={16} />
-                    {row.openInspection ? 'Continuar vistoria' : creatingId === row.vehicle.id ? 'Abrindo…' : 'Nova vistoria'}
+                    {row.openInspection.mode === 'remota' ? 'Abrir vistoria remota' : 'Continuar vistoria'}
                   </button>
+                ) : null}
+                {row.rental && !row.openInspection ? (
+                  <>
+                    <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-amber-300/20 bg-amber-300/15 px-3 py-2 text-sm font-semibold text-amber-200 disabled:opacity-50" disabled={creatingId === row.vehicle.id} onClick={() => handleNew(row, 'presencial')}>
+                      <Camera size={16} />
+                      {creatingId === row.vehicle.id ? 'Abrindo…' : 'Realizar vistoria presencial'}
+                    </button>
+                    <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-sm font-semibold text-sky-100 disabled:opacity-50" disabled={creatingId === row.vehicle.id} onClick={() => handleNew(row, 'remota')}>
+                      <Send size={16} />
+                      Enviar link ao locatário
+                    </button>
+                  </>
                 ) : null}
                 <button type="button" className={buttonClass} disabled={!row.currentReport} onClick={() => openReport(row)}>
                   <FileText size={16} /> Último relatório

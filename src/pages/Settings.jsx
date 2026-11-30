@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { Building2, Camera, FileText, Scale, SlidersHorizontal, UserRound } from 'lucide-react'
 import SettingsSection from '../components/SettingsSection.jsx'
 import ContractTemplateEditor from '../components/ContractTemplateEditor.jsx'
+import { WEEKDAYS } from '../lib/remoteInspection.js'
+import { useCompany } from '../hooks/useCompany.js'
+import { formatDate } from '../lib/format.js'
 
 const COMPANY_FIELDS = [
   { name: 'company_name', label: 'Nome / Razão Social', required: true, wide: true },
@@ -48,7 +51,25 @@ const PREFERENCES_FIELDS = [
 ]
 
 const INSPECTION_FIELDS = [
-  { name: 'inspection_interval_days', label: 'Periodicidade das vistorias (dias)', type: 'number', required: true, min: 1, max: 90, step: 1, hint: 'Padrão: 7 dias (vistoria semanal).' },
+  {
+    name: 'inspection_frequency',
+    label: 'Periodicidade das vistorias',
+    type: 'select',
+    options: [{ value: 'semanal', label: 'Semanal' }, { value: 'quinzenal', label: 'Quinzenal' }],
+  },
+  {
+    name: 'inspection_reference',
+    label: 'Referência para realização',
+    type: 'select',
+    options: [{ value: 'dia_fixo', label: 'Dia fixo da semana' }, { value: 'inicio_locacao', label: 'Intervalo a partir do início da locação' }],
+  },
+  {
+    name: 'inspection_weekday',
+    label: 'Dia da semana (quando “dia fixo”)',
+    type: 'select',
+    numeric: true,
+    options: WEEKDAYS.map((label, value) => ({ value, label })),
+  },
   { name: 'inspection_archive_email', label: 'E-mail de arquivamento dos relatórios', type: 'email', wide: true, hint: 'Relatórios antigos de vistoria são enviados para este e-mail antes de saírem do sistema.' },
 ]
 
@@ -63,6 +84,7 @@ const TABS = [
 
 export default function Settings() {
   const [tab, setTab] = useState('empresa')
+  const { settings } = useCompany()
 
   return (
     <div className="space-y-6">
@@ -136,9 +158,9 @@ export default function Settings() {
             <SettingsSection
               key="vistorias"
               title="Vistorias"
-              description="Periodicidade da vistoria semanal e e-mail que recebe os relatórios arquivados."
+              description="Agenda das vistorias (presenciais ou pelo link do locatário) e e-mail que recebe os relatórios arquivados."
               fields={INSPECTION_FIELDS}
-              note="O e-mail de arquivamento precisa ser aceito pelo serviço de e-mail configurado (sem domínio próprio, só o e-mail dono da conta Resend recebe)."
+              note={`Vale só para veículos com locação ativa. Pendências contam a partir de ${settings.inspection_schedule_start ? formatDate(settings.inspection_schedule_start) : 'a implantação'} (nada antes disso). O e-mail recebe os relatórios arquivados e o aviso de vistoria enviada pelo locatário (sem domínio próprio, só o dono da conta Resend recebe).`}
             />
           ) : null}
         </section>

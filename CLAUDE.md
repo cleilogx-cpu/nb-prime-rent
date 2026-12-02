@@ -214,3 +214,9 @@ de investigar a fundo ou implementar qualquer coisa "do zero".
 - Dashboard: cartão "Revisões" separado de "Vistorias pendentes" (`buildReviewAlerts`), cada item leva a `/manutencao?veiculo=ID`. km do veículo sobe na conclusão da vistoria (nunca diminui) e ao registrar manutenção com km maior.
 - 12 registros: 11 chave/controle e 12 kit de reparo de pneus (`PHOTO_SLOTS`, `slotsFor`, `requiredPhotosOf`, `missingSlots`). Acessório pode ser declarado AUSENTE com observação obrigatória (`applyMissingDeclaration`; admin pela tela, locatário pela action `set-missing` do `api/remote-inspection.js`). Vistorias antigas (10) seguem válidas.
 - Material do ChatGPT ganhou o bloco "HISTÓRICO DE REVISÕES E MANUTENÇÕES" (`buildMaintenanceBlock`) e o prompt manda considerar os registros oficiais e os acessórios (C2).
+
+## Backup (02/12/2026)
+
+- Supabase agora no plano Free (sem backup automático). Rotina em `.github/workflows/backup.yml`: banco (`pg_dump` do schema public + logins) seg–sáb, e domingo também os arquivos do bucket `documents` (`scripts/backup-storage.mjs`). Resultado criptografado (gpg AES256) como artefato do Actions (30 dias diário / 56 dias domingo). Guia e restauração: `docs/BACKUP.md`.
+- Segredos do GitHub: `SUPABASE_DB_URL` (Session pooler, GitHub só tem IPv4), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `BACKUP_PASSPHRASE`. Sem eles o agendado só avisa (não falha); o manual falha dizendo o que falta.
+- O repositório PRECISA ser privado (artefatos de repo público são baixáveis por qualquer conta do GitHub). Tem dado pessoal em `supabase/seeds/nb_prime_initial_setup.json`.

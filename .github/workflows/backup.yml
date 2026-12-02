@@ -1,0 +1,136 @@
+name: Backup do Supabase
+
+# Backup automático do banco (todo dia) e dos arquivos (aos domingos).
+# O resultado é CRIPTOGRAFADO e fica na aba "Actions" do repositório (artefato).
+# Guia completo e restauração: docs/BACKUP.md
+#
+# Segredos necessários (Settings > Secrets and variables > Actions):
+#   SUPABASE_DB_URL            endereço do banco (Session pooler) com a senha
+#   SUPABASE_URL               https://<projeto>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY  chave service_role (só para baixar os arquivos)
+#   BACKUP_PASSPHRASE          senha que criptografa o backup (guarde em lugar seguro!)
+
+on:
+  schedule:
+    # 06:00 UTC = 02:00 em Porto Velho. Segunda a sábado: só o banco.
+    - cron: '0 6 * * 1-6'
+    # Domingo: banco + arquivos (contratos, assinaturas, relatórios).
+    - cron: '0 6 * * 0'
+  workflow_dispatch:
+    inputs:
+      com_arquivos:
+        description: 'Incluir também os arquivos do Storage?'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      # Domingo (cron semanal) ou execução manual com a opção marcada = inclui arquivos.
+      COM_ARQUIVOS: ${{ github.event.schedule == '0 6 * * 0' || (github.event_name == 'workflow_dispatch' && inputs.com_arquivos) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir os segredos
+        id: seg
+        run: |
+          faltando=""
+          for nome in SUPABASE_DB_URL SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY BACKUP_PASSPHRASE; do
+            [ -n "${!nome}" ] || faltando="$faltando $nome"
+          done
+          if [ -z "$faltando" ]; then
+            echo "pronto=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "::error::Segredos ainda não cadastrados:$faltando. Veja docs/BACKUP.md (passo 2)."
+            exit 1
+          else
+            # Agendado antes da configuração terminar: avisa sem mandar e-mail de falha.
+            echo "::warning::Backup NÃO feito: segredos não cadastrados:$faltando. Veja docs/BACKUP.md (passo 2)."
+            echo "pronto=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Instalar o cliente do PostgreSQL 17
+        if: steps.seg.outputs.pronto == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-client-17
+
+      - name: Backup do banco de dados
+        if: steps.seg.outputs.pronto == 'true'
+        run: |
+          mkdir -p out
+          # Dados do sistema (tabelas public).
+          pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-privileges --schema=public --file=out/banco-public.dump
+          # Logins (auth.users / identities): melhor esforço, não derruba o backup se o Supabase negar.
+          pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-privileges --data-only --table=auth.users --table=auth.identities --file=out/banco-logins.dump \
+            || echo "::warning::Não foi possível salvar os logins (auth). O restante do backup foi feito."
+          # Conferência: o backup precisa ter conteúdo de verdade.
+          itens=$(pg_restore --list out/banco-public.dump | wc -l)
+          echo "Itens no backup do banco: $itens"
+          [ "$itens" -gt 50 ] || { echo "::error::Backup do banco parece vazio ($itens itens)."; exit 1; }
+          # Contagens para comparar depois (e para você ver no resumo da execução).
+          psql "$SUPABASE_DB_URL" -At -F ' = ' -c "
+            select 'veiculos', count(*) from public.vehicles
+            union all select 'locatarios', count(*) from public.tenants
+            union all select 'contratos', count(*) from public.contracts
+            union all select 'locacoes', count(*) from public.rentals
+            union all select 'recebimentos', count(*) from public.rental_payments
+            union all select 'custos', count(*) from public.expenses
+            union all select 'manutencoes', count(*) from public.maintenance_records
+            union all select 'vistorias', count(*) from public.vehicle_inspections" > out/contagens.txt
+          cat out/contagens.txt
+
+      - name: Backup dos arquivos do Storage (aos domingos)
+        if: steps.seg.outputs.pronto == 'true' && env.COM_ARQUIVOS == 'true'
+        run: node scripts/backup-storage.mjs out/arquivos
+
+      - name: Compactar e criptografar
+        if: steps.seg.outputs.pronto == 'true'
+        id: pacote
+        run: |
+          data=$(date -u +%Y-%m-%d)
+          tipo=banco
+          [ "$COM_ARQUIVOS" = "true" ] && tipo=completo
+          nome="nb-prime-backup-${data}-${tipo}"
+          tar -czf "${nome}.tar.gz" -C out .
+          gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$BACKUP_PASSPHRASE" -o "${nome}.tar.gz.gpg" "${nome}.tar.gz"
+          rm -f "${nome}.tar.gz"
+          ls -l "${nome}.tar.gz.gpg"
+          echo "nome=${nome}" >> "$GITHUB_OUTPUT"
+          echo "tipo=${tipo}" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Backup ${nome}"
+            echo ""
+            echo "Tipo: **${tipo}** · tamanho: $(du -h "${nome}.tar.gz.gpg" | cut -f1)"
+            echo ""
+            echo '```'
+            cat out/contagens.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar o backup (criptografado)
+        if: steps.seg.outputs.pronto == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pacote.outputs.nome }}
+          path: ${{ steps.pacote.outputs.nome }}.tar.gz.gpg
+          # Diário: 30 dias. Completo (domingo): 56 dias.
+          retention-days: ${{ steps.pacote.outputs.tipo == 'completo' && 56 || 30 }}
+          if-no-files-found: error

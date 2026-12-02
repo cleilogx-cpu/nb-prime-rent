@@ -17,7 +17,7 @@ const brDateTime = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateS
  * Vistoria remota (feita pelo locatário pelo link): gerar/copiar/enviar o
  * link, confirmar o envio, revogar e acompanhar o recebimento.
  */
-export default function RemoteInspectionPanel({ inspection, company, photoCount, onUpdated, onReload }) {
+export default function RemoteInspectionPanel({ inspection, company, photoCount, requiredPhotos = 12, onUpdated, onReload }) {
   const [link, setLink] = useState(undefined)
   const [phone, setPhone] = useState(null)
   const [busy, setBusy] = useState('')
@@ -109,7 +109,7 @@ export default function RemoteInspectionPanel({ inspection, company, photoCount,
           <p className="mt-1 text-sm font-semibold text-white">
             {inspection.link_sent_at ? `Link enviado em ${brDateTime(inspection.link_sent_at)} — aguardando vistoria do locatário` : 'Aguardando envio do link'}
           </p>
-          <p className="mt-1 text-xs text-slate-400">Fotos recebidas até agora: {photoCount} de 10.</p>
+          <p className="mt-1 text-xs text-slate-400">Registros fotográficos recebidos até agora: {photoCount} de {requiredPhotos}.</p>
         </div>
         <button type="button" className={buttonClass} onClick={onReload}><RefreshCw size={15} /> Atualizar</button>
       </div>

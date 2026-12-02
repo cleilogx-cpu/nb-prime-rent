@@ -39,9 +39,55 @@ export const PHOTO_SLOTS = [
   { slot: 8, group: 'Pneus', code: 'PNEU_DIANTEIRO_DIREITO', label: 'Foto 08 — Pneu dianteiro direito', hint: 'Esterce a roda e fotografe de perto a banda de rodagem, mostrando os sulcos.' },
   { slot: 9, group: 'Pneus', code: 'PNEU_TRASEIRO_ESQUERDO', label: 'Foto 09 — Pneu traseiro esquerdo', hint: 'Fotografe de perto e de cima a banda de rodagem, mostrando os sulcos.' },
   { slot: 10, group: 'Pneus', code: 'PNEU_TRASEIRO_DIREITO', label: 'Foto 10 — Pneu traseiro direito', hint: 'Fotografe de perto e de cima a banda de rodagem, mostrando os sulcos.' },
+  { slot: 11, group: 'Acessórios', code: 'CHAVE_CONTROLE', label: 'Foto 11 — Chave/controle do veículo', hint: 'Fotografe a chave ou o controle (e a chave reserva, se houver) sobre uma superfície clara, inteira e nítida.', accessory: true },
+  { slot: 12, group: 'Acessórios', code: 'KIT_REPARO_PNEUS', label: 'Foto 12 — Kit de reparo de pneus', hint: 'Abra o compartimento e fotografe o kit de reparo de pneus inteiro (compressor, selante, etc.).', accessory: true },
 ]
 
+/** Vistorias novas têm 12 registros; as antigas (10 fotos) continuam valendo como foram feitas. */
 export const REQUIRED_PHOTOS = PHOTO_SLOTS.length
+export const LEGACY_REQUIRED_PHOTOS = 10
+
+/** Quantos registros esta vistoria exige (10 nas antigas, 12 nas novas). */
+export function requiredPhotosOf(inspection) {
+  const value = Number(inspection?.required_photos)
+  return value === LEGACY_REQUIRED_PHOTOS || value === REQUIRED_PHOTOS ? value : REQUIRED_PHOTOS
+}
+
+/** Os registros (fotos) que esta vistoria exige, na ordem. */
+export function slotsFor(inspection) {
+  const required = requiredPhotosOf(inspection)
+  return PHOTO_SLOTS.filter((item) => item.slot <= required)
+}
+
+/**
+ * Acessório ausente: declaração por registro (11 e 12) com observação.
+ * Guardada em vehicle_inspections.accessories_missing como { "11": "texto" }.
+ */
+export function missingAccessories(inspection) {
+  const raw = inspection?.accessories_missing
+  const result = {}
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    PHOTO_SLOTS.filter((item) => item.accessory).forEach((item) => {
+      const note = String(raw[String(item.slot)] ?? '').trim()
+      if (note) result[item.slot] = note
+    })
+  }
+  return result
+}
+
+export const MAX_MISSING_NOTE = 300
+
+/**
+ * O que ainda falta na vistoria: slots sem foto E sem declaração de ausência
+ * (só acessórios podem ser declarados ausentes, e com observação).
+ */
+export function missingSlots({ inspection, photoSlots }) {
+  const have = new Set(photoSlots ?? [])
+  const declared = missingAccessories(inspection)
+  return slotsFor(inspection)
+    .filter((item) => !have.has(item.slot) && !(item.accessory && declared[item.slot]))
+    .map((item) => item.slot)
+}
 
 export const REVIEW_LEVEL = {
   NONE: 'sem_controle',
@@ -50,9 +96,17 @@ export const REVIEW_LEVEL = {
   OVERDUE: 'vencida',
 }
 
+/** Nomes mostrados ao usuário: Em dia / Revisão próxima / Revisão pendente. */
+export const REVIEW_LEVEL_LABEL = {
+  [REVIEW_LEVEL.NONE]: 'Sem controle de revisão',
+  [REVIEW_LEVEL.NORMAL]: 'Em dia',
+  [REVIEW_LEVEL.SCHEDULE]: 'Revisão próxima',
+  [REVIEW_LEVEL.OVERDUE]: 'Revisão pendente',
+}
+
 export const REVIEW_MESSAGES = {
   [REVIEW_LEVEL.SCHEDULE]: 'ATENÇÃO — AGENDAR COM PRIORIDADE A REVISÃO DO VEÍCULO.',
-  [REVIEW_LEVEL.OVERDUE]: 'ATENÇÃO — REVISÃO VENCIDA.',
+  [REVIEW_LEVEL.OVERDUE]: 'ATENÇÃO — REVISÃO PENDENTE.',
 }
 
 const toNumber = (value) => (value === null || value === undefined || value === '' ? null : Number(value))
@@ -73,6 +127,11 @@ export function nextReviewKm(vehicle) {
   if (!interval) {
     return null
   }
+  // Marco da última revisão (ex.: feita aos 19.800 km = marco 20.000) -> próximo marco.
+  const milestone = toNumber(vehicle?.last_review_milestone_km)
+  if (milestone) {
+    return milestone + interval
+  }
   const last = toNumber(vehicle?.last_review_km) || 0
   return (Math.floor(last / interval) + 1) * interval
 }
@@ -88,17 +147,17 @@ export function computeReviewStatus(vehicle, km) {
   const alertKm = toNumber(vehicle?.review_alert_km) ?? DEFAULT_REVIEW_ALERT_KM
 
   if (!nextKm || currentKm === null) {
-    return { level: REVIEW_LEVEL.NONE, nextKm, currentKm, remainingKm: null, message: '', label: 'Sem controle de revisão' }
+    return { level: REVIEW_LEVEL.NONE, nextKm, currentKm, remainingKm: null, message: '', label: REVIEW_LEVEL_LABEL[REVIEW_LEVEL.NONE] }
   }
 
   const remainingKm = nextKm - currentKm
   if (remainingKm <= 0) {
-    return { level: REVIEW_LEVEL.OVERDUE, nextKm, currentKm, remainingKm, message: REVIEW_MESSAGES[REVIEW_LEVEL.OVERDUE], label: 'Revisão vencida' }
+    return { level: REVIEW_LEVEL.OVERDUE, nextKm, currentKm, remainingKm, message: REVIEW_MESSAGES[REVIEW_LEVEL.OVERDUE], label: REVIEW_LEVEL_LABEL[REVIEW_LEVEL.OVERDUE] }
   }
   if (remainingKm <= alertKm) {
-    return { level: REVIEW_LEVEL.SCHEDULE, nextKm, currentKm, remainingKm, message: REVIEW_MESSAGES[REVIEW_LEVEL.SCHEDULE], label: 'Agendar com prioridade' }
+    return { level: REVIEW_LEVEL.SCHEDULE, nextKm, currentKm, remainingKm, message: REVIEW_MESSAGES[REVIEW_LEVEL.SCHEDULE], label: REVIEW_LEVEL_LABEL[REVIEW_LEVEL.SCHEDULE] }
   }
-  return { level: REVIEW_LEVEL.NORMAL, nextKm, currentKm, remainingKm, message: '', label: 'Normal' }
+  return { level: REVIEW_LEVEL.NORMAL, nextKm, currentKm, remainingKm, message: '', label: REVIEW_LEVEL_LABEL[REVIEW_LEVEL.NORMAL] }
 }
 
 /** Quilometragem e dias desde a vistoria anterior (null quando não houver). */
@@ -204,4 +263,27 @@ export function reviewReportFigures(review, intervalKm) {
     exceededKm: overdue ? Math.abs(review.remainingKm) : null,
     progressPercent,
   }
+}
+
+/**
+ * Valida a declaração de acessório ausente vinda do locatário/operador.
+ * Só os registros de acessório (11 e 12) dentro do exigido pela vistoria;
+ * observação obrigatória (até MAX_MISSING_NOTE caracteres). Devolve o novo
+ * mapa { "11": "texto" } ou um erro.
+ */
+export function applyMissingDeclaration(inspection, slot, note) {
+  const info = PHOTO_SLOTS.find((item) => item.slot === Number(slot))
+  if (!info || !info.accessory || info.slot > requiredPhotosOf(inspection)) {
+    return { error: 'Este registro não aceita "item ausente".' }
+  }
+  const next = { ...missingAccessories(inspection) }
+  if (note === null || note === undefined) {
+    delete next[info.slot]
+  } else {
+    const text = String(note).trim()
+    if (!text) return { error: 'Explique em uma frase por que não há fotografia (ex.: item não localizado).' }
+    if (text.length > MAX_MISSING_NOTE) return { error: `A observação pode ter até ${MAX_MISSING_NOTE} caracteres.` }
+    next[info.slot] = text
+  }
+  return { map: Object.fromEntries(Object.entries(next).map(([key, value]) => [String(key), value])) }
 }

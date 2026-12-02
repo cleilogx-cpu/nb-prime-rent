@@ -11,6 +11,7 @@ import Contracts from './pages/Contracts.jsx'
 import Deposits from './pages/Deposits.jsx'
 import Expenses from './pages/Expenses.jsx'
 import Historico from './pages/Historico.jsx'
+import Maintenance from './pages/Maintenance.jsx'
 import Help from './pages/Help.jsx'
 import Inspections from './pages/Inspections.jsx'
 import InspectionDetail from './pages/InspectionDetail.jsx'
@@ -49,10 +50,7 @@ function App() {
             />
             <Route path="caucoes" element={<Deposits />} />
             <Route path="despesas" element={<Expenses />} />
-            <Route
-              path="manutencao"
-              element={<PlaceholderPage title="Manutenção" description="Acompanhe revisões e alertas de quilometragem." />}
-            />
+            <Route path="manutencao" element={<Maintenance />} />
             <Route path="historico" element={<Historico />} />
             <Route path="vistorias" element={<Inspections />} />
             <Route path="vistorias/:id" element={<InspectionDetail />} />

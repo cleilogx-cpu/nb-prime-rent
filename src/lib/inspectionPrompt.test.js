@@ -74,8 +74,8 @@ test('modelo visual: identidade, seções e ressalva obrigatória', () => {
 })
 
 test('revisão vencida: mostra o excedido e nunca km restante negativo', () => {
-  const prompt = buildInspectionPrompt({ ...base, remainingKm: null, exceededKm: 5000, reviewProgress: 100, reviewStatusLabel: 'Revisão vencida', reviewMessage: 'ATENÇÃO — REVISÃO VENCIDA.' })
-  assert.match(prompt, /Quilometragem excedida: 5\.000 km \(REVISÃO VENCIDA\)/)
+  const prompt = buildInspectionPrompt({ ...base, remainingKm: null, exceededKm: 5000, reviewProgress: 100, reviewStatusLabel: 'Revisão pendente', reviewMessage: 'ATENÇÃO — REVISÃO PENDENTE.' })
+  assert.match(prompt, /Quilometragem excedida: 5\.000 km \(REVISÃO PENDENTE\)/)
   assert.doesNotMatch(prompt, /-5\.000/)
   assert.doesNotMatch(prompt, /Quilometragem restante para a revisão: /)
 })
@@ -105,4 +105,36 @@ test('prompt nunca leva dado pessoal sensível', () => {
   const prompt = buildInspectionPrompt({ ...base, cpf: '111.444.777-35', cnh: '123' })
   assert.doesNotMatch(prompt, /111\.444\.777-35/)
   assert.doesNotMatch(prompt, /CPF/)
+})
+
+test('12 registros: acessórios entram na análise, no anexo e na tabela', () => {
+  const prompt = buildInspectionPrompt({ ...base, requiredPhotos: 12, accessoriesMissing: {} })
+  assert.match(prompt, /Registros fotográficos desta vistoria: 12/)
+  assert.match(prompt, /Chave\/controle do veículo: fotografia anexada \(Foto 11\)/)
+  assert.match(prompt, /Kit de reparo de pneus: fotografia anexada \(Foto 12\)/)
+  assert.match(prompt, /C2\. ANÁLISE DOS ACESSÓRIOS/)
+  assert.match(prompt, /Acessórios \(chave\/controle e kit de reparo de pneus\)/)
+  assert.match(prompt, /ACESSÓRIOS \(11 Chave\/controle, 12 Kit de reparo de pneus/)
+  assert.match(prompt, /as doze fotografias atuais/)
+})
+
+test('acessório ausente vai declarado no prompt, com a observação', () => {
+  const prompt = buildInspectionPrompt({ ...base, requiredPhotos: 12, accessoriesMissing: { 12: 'Kit não veio no carro' } })
+  assert.match(prompt, /Kit de reparo de pneus: AUSENTE \(sem fotografia\) — observação registrada: Kit não veio no carro/)
+  assert.match(prompt, /Chave\/controle do veículo: fotografia anexada/)
+})
+
+test('vistoria antiga (10 fotos) mantém o modelo anterior, sem acessórios', () => {
+  const prompt = buildInspectionPrompt({ ...base, requiredPhotos: 10 })
+  assert.match(prompt, /Registros fotográficos desta vistoria: 10 \(vistoria no modelo anterior/)
+  assert.doesNotMatch(prompt, /C2\. ANÁLISE DOS ACESSÓRIOS/)
+  assert.match(prompt, /as dez fotografias atuais/)
+  assert.doesNotMatch(prompt, /Foto 11/)
+})
+
+test('regras de manutenção no prompt: usar registros oficiais e não alertar revisão já feita', () => {
+  const prompt = buildInspectionPrompt(base)
+  assert.match(prompt, /HISTÓRICO DE REVISÕES E MANUTENÇÕES/)
+  assert.match(prompt, /Não emita alerta de revisão pendente quando a revisão já constar como realizada/)
+  assert.match(prompt, /Manutenção geral não substitui a revisão periódica/)
 })

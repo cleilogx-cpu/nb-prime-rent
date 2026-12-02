@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, Camera, CheckCircle2, ChevronRight, Loader2, RotateCcw } from 'lucide-react'
 import CarShotDiagram from '../components/CarShotDiagram.jsx'
-import { PHOTO_SLOTS, REQUIRED_PHOTOS } from '../lib/inspectionRules.js'
+import { MAX_MISSING_NOTE, PHOTO_SLOTS } from '../lib/inspectionRules.js'
 import { LINK_PROBLEM_MESSAGE, isPhotoTooOld } from '../lib/remoteInspection.js'
 import {
   getPosition,
   loadRemoteInspection,
   prepareCameraPhoto,
   saveRemoteInspection,
+  setMissingAccessory,
   submitRemoteInspection,
   uploadRemotePhoto,
 } from '../services/remoteInspectionService.js'
@@ -70,9 +71,16 @@ export default function RemoteInspection() {
   const [lowerKm, setLowerKm] = useState(null)
   const [confirmLower, setConfirmLower] = useState(false)
   const [geoAllowed, setGeoAllowed] = useState(false)
+  const [missing, setMissing] = useState({}) // acessório ausente: { 11: 'observação' }
+  const [askingMissing, setAskingMissing] = useState(false)
+  const [missingDraft, setMissingDraft] = useState('')
 
-  const doneCount = PHOTO_SLOTS.filter((slot) => photos[slot.slot]).length
-  const firstMissing = PHOTO_SLOTS.find((slot) => !photos[slot.slot])?.slot || null
+  // 12 registros nas vistorias novas; 10 nas antigas (o servidor informa).
+  const required = info?.requiredPhotos || 12
+  const slots = PHOTO_SLOTS.filter((slot) => slot.slot <= required)
+  const isDone = (slot) => Boolean(photos[slot.slot] || (slot.accessory && missing[slot.slot]))
+  const doneCount = slots.filter(isDone).length
+  const firstMissing = slots.find((slot) => !isDone(slot))?.slot || null
 
   useEffect(() => {
     let cancelled = false
@@ -88,6 +96,7 @@ export default function RemoteInspection() {
       setObservations(data.observations || '')
       const loaded = Object.fromEntries((data.photos || []).filter((photo) => photo.url).map((photo) => [photo.slot, photo.url]))
       setPhotos(loaded)
+      setMissing(data.accessoriesMissing || {})
       setPhase('intro')
     })
     return () => {
@@ -133,6 +142,7 @@ export default function RemoteInspection() {
     const position = await getPosition({ timeout: 10000 })
     setGeoAllowed(Boolean(position))
     setStep(firstMissing || 1)
+    setAskingMissing(false)
     setPhase(firstMissing ? 'photo' : 'review')
   }
 
@@ -152,6 +162,11 @@ export default function RemoteInspection() {
         return
       }
       setPhotos((current) => ({ ...current, [slot]: URL.createObjectURL(blob) }))
+      setMissing((current) => {
+        const next = { ...current }
+        delete next[slot]
+        return next
+      })
     } catch (err) {
       setError(err.message || 'Não foi possível usar esta foto. Tente de novo.')
     } finally {
@@ -159,13 +174,29 @@ export default function RemoteInspection() {
     }
   }
 
+  /** Declara (ou desfaz) acessório ausente no servidor. */
+  const declareMissing = async (slot, note) => {
+    setBusy(true)
+    setError('')
+    const { data, error: missingError } = await setMissingAccessory(token, slot, note)
+    setBusy(false)
+    if (missingError) {
+      if (!handleLinkError(missingError)) setError(missingError.message)
+      return false
+    }
+    setMissing(data.accessoriesMissing || {})
+    setAskingMissing(false)
+    setMissingDraft('')
+    return true
+  }
+
   const goNext = () => {
-    const next = PHOTO_SLOTS.find((slot) => slot.slot > step && !photos[slot.slot])?.slot || firstMissing
+    const next = slots.find((slot) => slot.slot > step && !isDone(slot))?.slot || firstMissing
     if (next && next !== step) {
       setStep(next)
-    } else if (doneCount >= REQUIRED_PHOTOS) {
+    } else if (doneCount >= required) {
       setPhase('review')
-    } else if (step < REQUIRED_PHOTOS) {
+    } else if (step < required) {
       setStep(step + 1)
     }
     setError('')
@@ -246,7 +277,7 @@ export default function RemoteInspection() {
         <div className="space-y-2 text-sm text-slate-300">
           <p className="font-semibold text-white">Como funciona</p>
           <p>1. Informe a quilometragem que aparece no painel.</p>
-          <p>2. Tire as 10 fotografias, uma de cada vez, seguindo o desenho.</p>
+          <p>2. Tire as {required} fotografias, uma de cada vez, seguindo o desenho.{required > 10 ? ' As duas últimas são da chave/controle e do kit de reparo de pneus; se algum não existir, é só informar.' : ''}</p>
           <p>3. Confira tudo e toque em “Enviar vistoria”.</p>
           <p className="text-xs text-slate-500">As fotos precisam ser tiradas agora, com a câmera do celular. Se o celular pedir, permita o uso da câmera e da localização.</p>
         </div>
@@ -268,22 +299,23 @@ export default function RemoteInspection() {
         {errorBox}
         <button type="button" className={primary} disabled={busy || !km || (lowerKm && !confirmLower)} onClick={start}>
           {busy ? <Loader2 className="animate-spin" size={20} /> : null}
-          {doneCount > 0 ? `Continuar (${doneCount} de 10 fotos feitas)` : 'Começar as fotografias'}
+          {doneCount > 0 ? `Continuar (${doneCount} de ${required} registros feitos)` : 'Começar as fotografias'}
         </button>
       </Shell>
     )
   }
 
   if (phase === 'photo') {
-    const slot = PHOTO_SLOTS.find((item) => item.slot === step)
-    const url = photos[step]
+    const slot = slots.find((item) => item.slot === step) || slots[0]
+    const url = photos[slot.slot]
+    const declared = slot.accessory ? missing[slot.slot] : null
     const isTire = slot.group === 'Pneus'
     return (
       <Shell company={info.company}>
         <div>
-          <p className="text-sm text-slate-300">{doneCount} de 10 fotografias concluídas</p>
+          <p className="text-sm text-slate-300">{doneCount} de {required} registros concluídos</p>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full rounded-full bg-[#D4AF37] transition-all" style={{ width: `${(doneCount / REQUIRED_PHOTOS) * 100}%` }} />
+            <div className="h-full rounded-full bg-[#D4AF37] transition-all" style={{ width: `${(doneCount / required) * 100}%` }} />
           </div>
         </div>
         <div className="rounded-3xl border border-white/10 bg-[#111] p-4">
@@ -292,25 +324,52 @@ export default function RemoteInspection() {
           {url ? (
             <img src={url} alt={slot.label} className="mt-4 max-h-[50vh] w-full rounded-2xl object-contain" />
           ) : (
-            <CarShotDiagram slot={step} className="mx-auto mt-3 h-56 w-full" />
+            <CarShotDiagram slot={slot.slot} className="mx-auto mt-3 h-56 w-full" />
           )}
           <p className="mt-3 text-sm text-slate-300">{slot.hint}</p>
           {isTire ? <p className="mt-2 text-sm font-medium text-amber-200">Os sulcos do pneu (a parte que encosta no chão) precisam aparecer bem na foto.</p> : null}
         </div>
         {errorBox}
-        {busy ? <p className="flex items-center justify-center gap-2 text-sm text-slate-300"><Loader2 className="animate-spin" size={18} /> Enviando a foto…</p> : null}
-        {url ? (
+        {busy ? <p className="flex items-center justify-center gap-2 text-sm text-slate-300"><Loader2 className="animate-spin" size={18} /> Enviando…</p> : null}
+        {declared ? (
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-amber-300/30 bg-amber-300/10 p-4 text-sm text-amber-50">
+              <p className="font-semibold">Item ausente registrado</p>
+              <p className="mt-1">{declared}</p>
+            </div>
+            <button type="button" className={primary} disabled={busy} onClick={goNext}>
+              {doneCount >= required ? 'Revisar e enviar' : 'Próximo'} <ChevronRight size={20} />
+            </button>
+            <button type="button" className={secondary} disabled={busy} onClick={() => declareMissing(slot.slot, null)}>Desfazer: vou tirar a foto</button>
+          </div>
+        ) : url ? (
           <div className="space-y-3">
             <button type="button" className={primary} disabled={busy} onClick={goNext}>
-              {doneCount >= REQUIRED_PHOTOS ? 'Revisar e enviar' : 'Próxima foto'} <ChevronRight size={20} />
+              {doneCount >= required ? 'Revisar e enviar' : 'Próxima foto'} <ChevronRight size={20} />
             </button>
-            <CameraButton label="Refazer fotografia" variant={secondary} disabled={busy} onFile={(file) => takePhoto(step, file)} />
+            <CameraButton label="Refazer fotografia" variant={secondary} disabled={busy} onFile={(file) => takePhoto(slot.slot, file)} />
           </div>
         ) : (
-          <CameraButton label="Tirar fotografia" disabled={busy} onFile={(file) => takePhoto(step, file)} />
+          <div className="space-y-3">
+            <CameraButton label="Tirar fotografia" disabled={busy} onFile={(file) => takePhoto(slot.slot, file)} />
+            {slot.accessory ? (
+              askingMissing ? (
+                <div className="space-y-2 rounded-2xl border border-white/10 bg-[#111] p-4">
+                  <label className="block space-y-2">
+                    <span className="text-sm font-semibold text-white">Por que não há foto? (obrigatório)</span>
+                    <textarea rows={3} maxLength={MAX_MISSING_NOTE} className={field} placeholder="Ex.: a chave reserva não está comigo / o carro não veio com o kit" value={missingDraft} onChange={(event) => setMissingDraft(event.target.value)} />
+                  </label>
+                  <button type="button" className={primary} disabled={busy || !missingDraft.trim()} onClick={() => declareMissing(slot.slot, missingDraft.trim())}>Registrar item ausente</button>
+                  <button type="button" className={secondary} disabled={busy} onClick={() => { setAskingMissing(false); setMissingDraft('') }}>Cancelar</button>
+                </div>
+              ) : (
+                <button type="button" className={secondary} disabled={busy} onClick={() => setAskingMissing(true)}>Este item não existe / está ausente</button>
+              )
+            ) : null}
+          </div>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <button type="button" className={secondary} disabled={busy} onClick={() => (step > 1 ? setStep(step - 1) : setPhase('intro'))}>
+          <button type="button" className={secondary} disabled={busy} onClick={() => { setAskingMissing(false); if (slot.slot > 1) setStep(slot.slot - 1); else setPhase('intro') }}>
             <ArrowLeft size={16} /> Voltar
           </button>
           <button type="button" className={secondary} disabled={busy} onClick={() => setPhase('review')}>Ver todas</button>
@@ -320,7 +379,7 @@ export default function RemoteInspection() {
   }
 
   // revisão
-  const ready = Boolean(km) && doneCount >= REQUIRED_PHOTOS
+  const ready = Boolean(km) && doneCount >= required
   return (
     <Shell company={info.company}>
       <h1 className="text-xl font-semibold text-white">Confira antes de enviar</h1>
@@ -331,12 +390,14 @@ export default function RemoteInspection() {
       </label>
       {lowerKmBox}
       <div>
-        <p className="text-sm text-slate-300">{doneCount} de 10 fotografias. Toque em uma foto para refazer.</p>
+        <p className="text-sm text-slate-300">{doneCount} de {required} registros. Toque em um item para refazer.</p>
         <div className="mt-3 grid grid-cols-2 gap-3">
-          {PHOTO_SLOTS.map((slot) => (
+          {slots.map((slot) => (
             <button key={slot.slot} type="button" onClick={() => { setStep(slot.slot); setPhase('photo'); window.scrollTo(0, 0) }} className="overflow-hidden rounded-2xl border border-white/10 bg-[#111] text-left">
               {photos[slot.slot] ? (
                 <img src={photos[slot.slot]} alt={slot.label} className="h-28 w-full object-cover" />
+              ) : slot.accessory && missing[slot.slot] ? (
+                <div className="flex h-28 items-center justify-center px-2 text-center text-xs text-amber-200">Item ausente: {missing[slot.slot]}</div>
               ) : (
                 <div className="flex h-28 items-center justify-center text-xs text-rose-200">Falta esta foto</div>
               )}
@@ -360,7 +421,7 @@ export default function RemoteInspection() {
       <button type="button" className={primary} disabled={!ready || busy || (lowerKm && !confirmLower)} onClick={send}>
         {busy ? <Loader2 className="animate-spin" size={20} /> : null} Enviar vistoria
       </button>
-      {!ready ? <p className="text-center text-xs text-slate-500">O envio libera com a quilometragem e as 10 fotografias.</p> : null}
+      {!ready ? <p className="text-center text-xs text-slate-500">O envio libera com a quilometragem e os {required} registros (foto ou item ausente com observação).</p> : null}
     </Shell>
   )
 }

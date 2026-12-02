@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { LINK_PROBLEM_MESSAGE, evaluateLink, isValidTokenFormat } from '../src/lib/remoteInspection.js'
-import { companyOrDefault } from '../src/lib/inspectionRules.js'
+import { applyMissingDeclaration, companyOrDefault, missingAccessories, missingSlots, requiredPhotosOf } from '../src/lib/inspectionRules.js'
 
 const BUCKET = 'documents'
-const REQUIRED_PHOTOS = 10
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_KM = 2000000
 const DEFAULT_FROM = 'NB Prime Rent <onboarding@resend.dev>'
@@ -54,6 +53,9 @@ export default async function handler(req, res) {
     return send(res, 410, { reason: verdict.reason, error: LINK_PROBLEM_MESSAGE[verdict.reason] })
   }
 
+  // 12 registros nas vistorias novas; as antigas (10) continuam com 10.
+  const required = requiredPhotosOf(inspection)
+
   const photosOf = async () => {
     const { data } = await admin.from('vehicle_inspection_photos').select('id, slot, storage_path, uploaded_at').eq('inspection_id', inspection.id)
     return data ?? []
@@ -79,7 +81,20 @@ export default async function handler(req, res) {
         observations: inspection.observations || '',
         expiresAt: link.expires_at,
         photos,
+        requiredPhotos: required,
+        accessoriesMissing: missingAccessories(inspection),
       })
+    }
+
+    if (action === 'set-missing') {
+      const note = req.body.note === null || req.body.note === undefined ? null : req.body.note
+      const result = applyMissingDeclaration(inspection, req.body.slot, note)
+      if (result.error) return send(res, 400, { error: result.error })
+      if (note !== null && (await photosOf()).some((photo) => photo.slot === Number(req.body.slot))) {
+        return send(res, 400, { error: 'Já existe foto neste registro. Remova a foto antes de declarar o item ausente.' })
+      }
+      await admin.from('vehicle_inspections').update({ accessories_missing: result.map, updated_at: new Date().toISOString() }).eq('id', inspection.id)
+      return send(res, 200, { ok: true, accessoriesMissing: result.map })
     }
 
     if (action === 'save') {
@@ -100,7 +115,7 @@ export default async function handler(req, res) {
 
     if (action === 'upload-url') {
       const slot = Number(req.body.slot)
-      if (!Number.isInteger(slot) || slot < 1 || slot > REQUIRED_PHOTOS) return send(res, 400, { error: 'Foto inválida.' })
+      if (!Number.isInteger(slot) || slot < 1 || slot > required) return send(res, 400, { error: 'Foto inválida.' })
       if (!IMAGE_TYPES.includes(req.body.contentType)) return send(res, 400, { error: 'Formato de foto não aceito.' })
       const path = `inspections/${inspection.id}/remoto-${pad(slot)}-${randomUUID()}.jpg`
       const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path)
@@ -112,7 +127,7 @@ export default async function handler(req, res) {
       const slot = Number(req.body.slot)
       const path = String(req.body.path || '')
       const prefix = `inspections/${inspection.id}/remoto-${pad(slot)}-`
-      if (!Number.isInteger(slot) || slot < 1 || slot > REQUIRED_PHOTOS || !path.startsWith(prefix) || path.includes('..')) {
+      if (!Number.isInteger(slot) || slot < 1 || slot > required || !path.startsWith(prefix) || path.includes('..')) {
         return send(res, 400, { error: 'Foto inválida.' })
       }
       const fileName = path.slice(`inspections/${inspection.id}/`.length)
@@ -140,14 +155,19 @@ export default async function handler(req, res) {
         await admin.storage.from(BUCKET).remove([path])
         return send(res, 500, { error: 'Não foi possível registrar a foto. Tente de novo.' })
       }
+      // Subiu a foto de um acessório antes declarado ausente: a declaração perde o sentido.
+      if (missingAccessories(inspection)[slot]) {
+        const cleared = applyMissingDeclaration(inspection, slot, null)
+        if (cleared.map) await admin.from('vehicle_inspections').update({ accessories_missing: cleared.map }).eq('id', inspection.id)
+      }
       return send(res, 200, { ok: true })
     }
 
     if (action === 'submit') {
       const photos = await photosOf()
-      const slots = new Set(photos.map((photo) => photo.slot))
+      const pending = missingSlots({ inspection, photoSlots: photos.map((photo) => photo.slot) })
       if (!inspection.km || inspection.km <= 0) return send(res, 400, { error: 'Informe a quilometragem antes de enviar.' })
-      if (slots.size < REQUIRED_PHOTOS) return send(res, 400, { error: `Faltam ${REQUIRED_PHOTOS - slots.size} fotografia(s).` })
+      if (pending.length > 0) return send(res, 400, { error: `Faltam ${pending.length} registro(s) fotográfico(s) (acessório ausente precisa de observação).` })
 
       const now = new Date().toISOString()
       // Envio único: só marca se o link ainda não foi usado (corrida entre dois cliques).

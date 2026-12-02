@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Camera, CheckCircle2, Download, Eye, FileText, ImagePlus, Trash2, Upload } from 'lucide-react'
 import LoadingScreen from '../components/LoadingScreen.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
@@ -20,9 +20,9 @@ import {
 import {
   ARCHIVE_STATUS,
   INSPECTION_STATUS,
-  PHOTO_SLOTS,
+  MAX_MISSING_NOTE,
   PHOTO_SOURCES,
-  REQUIRED_PHOTOS,
+  applyMissingDeclaration,
   REVIEW_LEVEL,
   companyOrDefault,
   computeKmProgress,
@@ -30,10 +30,16 @@ import {
   dailyAverageKm,
   inspectionCode,
   inspectionReportFileName,
+  missingAccessories,
+  missingSlots,
+  requiredPhotosOf,
   reviewReportFigures,
+  slotsFor,
 } from '../lib/inspectionRules.js'
+import { buildMaintenanceBlock, reviewSummary } from '../lib/maintenance.js'
 import { buildInspectionPrompt } from '../lib/inspectionPrompt.js'
 import { appendPreviousReport, buildInspectionMaterialPdf, loadPhotoAsJpeg } from '../lib/inspectionExportPdf.js'
+import { listVehicleMaintenance } from '../services/maintenanceService.js'
 import { formatDate } from '../lib/format.js'
 
 const inputClass = 'w-full rounded-2xl border border-white/10 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-amber-300/40 disabled:opacity-60'
@@ -63,7 +69,9 @@ function Section({ title, children, subtitle }) {
   )
 }
 
-function PhotoSlot({ slot, photo, url, disabled, busy, deleted, onPick, onRemove }) {
+function PhotoSlot({ slot, photo, url, disabled, busy, deleted, missingNote, onMissing, onPick, onRemove }) {
+  const [asking, setAsking] = useState(false)
+  const [draft, setDraft] = useState('')
   return (
     <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-3">
       <p className="text-sm font-semibold text-white">{slot.label}</p>
@@ -84,7 +92,29 @@ function PhotoSlot({ slot, photo, url, disabled, busy, deleted, onPick, onRemove
           Captura: {photo.captured_at ? brDateTime(photo.captured_at) : 'não informada pela foto'} · Inserida: {brDateTime(photo.uploaded_at)}
         </p>
       ) : null}
-      {!disabled ? (
+      {slot.accessory && !photo && missingNote ? (
+        <div className="mt-3 rounded-xl border border-amber-300/30 bg-amber-300/10 p-3 text-sm text-amber-100">
+          <p className="font-semibold">ITEM AUSENTE</p>
+          <p className="mt-1">{missingNote}</p>
+          {!disabled ? (
+            <button type="button" className={`${buttonClass} mt-2`} disabled={busy} onClick={() => onMissing(null)}>Desfazer (vou enviar a foto)</button>
+          ) : null}
+        </div>
+      ) : null}
+      {slot.accessory && !photo && !missingNote && !disabled ? (
+        asking ? (
+          <div className="mt-3 space-y-2">
+            <textarea rows={2} maxLength={MAX_MISSING_NOTE} className={inputClass} placeholder="Observação obrigatória: por que não há foto? (ex.: chave reserva não localizada)" value={draft} onChange={(event) => setDraft(event.target.value)} />
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={primaryClass} disabled={busy || !draft.trim()} onClick={async () => { await onMissing(draft.trim()); setAsking(false); setDraft('') }}>Registrar ausência</button>
+              <button type="button" className={buttonClass} onClick={() => { setAsking(false); setDraft('') }}>Cancelar</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className={`${buttonClass} mt-3`} disabled={busy} onClick={() => setAsking(true)}>Este item está ausente</button>
+        )
+      ) : null}
+      {!disabled && !(slot.accessory && !photo && missingNote) ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <label className={`${buttonClass} cursor-pointer`}>
             <Camera size={15} /> {photo ? 'Refazer' : 'Câmera'}
@@ -173,7 +203,12 @@ export default function InspectionDetail() {
 
   const vehicle = inspection?.vehicles
   const photos = useMemo(() => [...(inspection?.vehicle_inspection_photos ?? [])].sort((a, b) => a.slot - b.slot), [inspection])
-  const photoCount = photos.length
+  const requiredPhotos = requiredPhotosOf(inspection)
+  const slots = useMemo(() => slotsFor(inspection), [inspection])
+  const declaredMissing = missingAccessories(inspection)
+  const pendingSlots = missingSlots({ inspection, photoSlots: photos.map((photo) => photo.slot) })
+  const recordsDone = requiredPhotos - pendingSlots.length
+  const recordsComplete = pendingSlots.length === 0
   const isDraft = inspection?.status === INSPECTION_STATUS.DRAFT
   const isAwaiting = inspection?.status === INSPECTION_STATUS.AWAITING_REPORT
   const isDone = inspection?.status === INSPECTION_STATUS.DONE
@@ -227,6 +262,24 @@ export default function InspectionDetail() {
     return true
   }
 
+  /** Acessório ausente (registros 11/12): grava (ou limpa, com null) a declaração + observação. */
+  const handleMissing = async (slotNumber, note, { silent = false } = {}) => {
+    const checked = applyMissingDeclaration(inspection, slotNumber, note || null)
+    if (checked.error) {
+      if (!silent) notify('error', checked.error)
+      return
+    }
+    setBusySlot(slotNumber)
+    const { data, error } = await updateInspection(inspection.id, { accessories_missing: checked.map })
+    setBusySlot(null)
+    if (error || !data) {
+      if (!silent) notify('error', error?.message || 'Não foi possível registrar a ausência.')
+      return
+    }
+    setInspection((current) => ({ ...current, ...data }))
+    setExportPack(null)
+  }
+
   const handlePhoto = async (slot, file) => {
     if (!file) return
     setBusySlot(slot.slot)
@@ -238,6 +291,7 @@ export default function InspectionDetail() {
       notify('error', error?.message || 'Falha ao enviar a foto.')
       return
     }
+    if (declaredMissing[slot.slot]) await handleMissing(slot.slot, null, { silent: true })
     const { url } = await getFileUrl(data.storage_path, 3600)
     setUrls((current) => ({ ...current, [data.id]: url }))
     setInspection((current) => ({
@@ -282,6 +336,8 @@ export default function InspectionDetail() {
     photoSource: PHOTO_SOURCES[form.photo_source],
     hasPreviousReport: Boolean(previousReport),
     previousDate: previousDateText,
+    requiredPhotos,
+    accessoriesMissing: declaredMissing,
     code: inspectionCode(inspection.plate, inspection.inspection_date),
     reportFileName: inspectionReportFileName(inspection.plate, inspection.inspection_date),
   })
@@ -292,6 +348,8 @@ export default function InspectionDetail() {
     source: form.photo_source,
     obs: form.observations,
     photos: photos.map((photo) => `${photo.id}:${photo.storage_path}`),
+    missing: declaredMissing,
+    required: requiredPhotos,
     previous: previousReport ? `${previousReport.id}:${previousReport.report_path}` : null,
     review: review ? [review.level, review.nextKm, review.remainingKm] : null,
     company: companyName,
@@ -299,8 +357,8 @@ export default function InspectionDetail() {
 
   /** Devolve o PDF do material, montando (ou remontando) só quando preciso. */
   const buildMaterial = async () => {
-    if (photoCount < REQUIRED_PHOTOS) {
-      notify('error', `Faltam ${REQUIRED_PHOTOS - photoCount} fotografia(s) para gerar o documento.`)
+    if (!recordsComplete) {
+      notify('error', `Faltam ${pendingSlots.length} registro(s) fotográfico(s) para gerar o documento (acessório ausente precisa de observação).`)
       return null
     }
     if (exportPack && exportPack.key === materialKey) {
@@ -313,6 +371,12 @@ export default function InspectionDetail() {
     notify('', '')
     try {
       const prompt = buildInspectionPrompt(promptData())
+      const { data: maintenanceRecords } = await listVehicleMaintenance(inspection.vehicle_id)
+      const maintenance = buildMaintenanceBlock({
+        summary: reviewSummary(vehicle, form.km || inspection.km || vehicle?.current_km),
+        records: maintenanceRecords,
+        sinceDate: inspection.previous_date,
+      })
       const images = await Promise.all(
         photos.map(async (photo) => {
           const { url } = await getFileUrl(photo.storage_path, 600)
@@ -325,6 +389,9 @@ export default function InspectionDetail() {
         prompt,
         review,
         meta: {
+          requiredPhotos,
+          accessoriesMissing: declaredMissing,
+          maintenance,
           code: inspectionCode(inspection.plate, inspection.inspection_date),
           date: formatDate(inspection.inspection_date),
           type: previousReport ? 'Comparativa' : 'Inicial',
@@ -485,7 +552,8 @@ export default function InspectionDetail() {
         <RemoteInspectionPanel
           inspection={inspection}
           company={companyName}
-          photoCount={photoCount}
+          photoCount={recordsDone}
+          requiredPhotos={requiredPhotos}
           onUpdated={(patch) => setInspection((current) => ({ ...current, ...patch }))}
           onReload={load}
         />
@@ -547,19 +615,20 @@ export default function InspectionDetail() {
             {review.remainingKm !== null ? (review.remainingKm > 0 ? ` · faltam ${kmText(review.remainingKm)}` : ` · ultrapassada em ${kmText(-review.remainingKm)}`) : ''}
           </p>
           {reviewAlert ? <p className={`mt-2 text-sm font-bold ${review.level === REVIEW_LEVEL.OVERDUE ? 'text-rose-300' : 'text-amber-300'}`}>{review.message}</p> : null}
-          {reviewAlert ? <p className="mt-1 text-xs text-slate-500">Depois de fazer a revisão, registre em Vistorias → “Registrar revisão realizada”.</p> : null}
+          {reviewAlert ? <Link to={`/manutencao?veiculo=${inspection.vehicle_id}`} className="mt-2 inline-block text-sm font-semibold text-amber-300 hover:underline">Abrir em Manutenção →</Link> : null}
+          {reviewAlert ? <p className="mt-1 text-xs text-slate-500">Depois de fazer a revisão, registre-a no menu Manutenção (o alerta some sozinho).</p> : null}
         </Section>
       ) : null}
 
-      <Section title={`Registro fotográfico: ${photoCount} de ${REQUIRED_PHOTOS} imagens`} subtitle={isDone && inspection.photos_deleted_at ? 'As fotos desta vistoria estão preservadas dentro do relatório concluído.' : 'Você pode salvar e continuar depois — não precisa enviar todas de uma vez.'}>
+      <Section title={`Registro fotográfico: ${recordsDone} de ${requiredPhotos} registros`} subtitle={isDone && inspection.photos_deleted_at ? 'As fotos desta vistoria estão preservadas dentro do relatório concluído.' : 'Você pode salvar e continuar depois — não precisa enviar todas de uma vez.'}>
         <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-          <div className="h-full bg-amber-300/70 transition-all" style={{ width: `${(photoCount / REQUIRED_PHOTOS) * 100}%` }} />
+          <div className="h-full bg-amber-300/70 transition-all" style={{ width: `${(recordsDone / requiredPhotos) * 100}%` }} />
         </div>
-        {['Exterior', 'Interior', 'Pneus'].map((group) => (
+        {['Exterior', 'Interior', 'Pneus', 'Acessórios'].filter((group) => slots.some((slot) => slot.group === group)).map((group) => (
           <div key={group} className="mt-5">
             <p className="text-xs uppercase tracking-[0.3em] text-slate-500">{group}</p>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {PHOTO_SLOTS.filter((slot) => slot.group === group).map((slot) => {
+              {slots.filter((slot) => slot.group === group).map((slot) => {
                 const photo = photos.find((item) => item.slot === slot.slot)
                 return (
                   <PhotoSlot
@@ -570,6 +639,8 @@ export default function InspectionDetail() {
                     disabled={!canEditPhotos || (isDone && inspection.photos_deleted_at)}
                     busy={busySlot === slot.slot}
                     deleted={Boolean(inspection.photos_deleted_at)}
+                    missingNote={declaredMissing[slot.slot]}
+                    onMissing={(note) => handleMissing(slot.slot, note)}
                     onPick={(file) => handlePhoto(slot, file)}
                     onRemove={() => handleRemovePhoto(photo)}
                   />
@@ -581,16 +652,16 @@ export default function InspectionDetail() {
       </Section>
 
       {!isDone && !remoteWaiting ? (
-        <Section title="Material para o ChatGPT" subtitle="Documento com os dados, as 10 fotos e o prompt de análise. Basta anexar no ChatGPT.">
+        <Section title="Material para o ChatGPT" subtitle={`Documento com os dados, os ${requiredPhotos} registros fotográficos, o histórico de revisões e o prompt de análise. Basta anexar no ChatGPT.`}>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={primaryClass} disabled={busy === 'export' || photoCount < REQUIRED_PHOTOS} onClick={viewMaterial}>
+            <button type="button" className={primaryClass} disabled={busy === 'export' || !recordsComplete} onClick={viewMaterial}>
               <Eye size={16} /> {busy === 'export' ? 'Gerando documento…' : 'Visualizar documento'}
             </button>
-            <button type="button" className={buttonClass} disabled={busy === 'export' || photoCount < REQUIRED_PHOTOS} onClick={downloadMaterial}>
+            <button type="button" className={buttonClass} disabled={busy === 'export' || !recordsComplete} onClick={downloadMaterial}>
               <Download size={15} /> Baixar PDF
             </button>
           </div>
-          {photoCount < REQUIRED_PHOTOS ? <p className="mt-2 text-xs text-slate-500">Disponível com as 10 fotografias e a quilometragem preenchidas.</p> : null}
+          {!recordsComplete ? <p className="mt-2 text-xs text-slate-500">Disponível com os {requiredPhotos} registros (fotos ou acessório ausente com observação) e a quilometragem preenchidas.</p> : null}
         </Section>
       ) : null}
 
@@ -613,7 +684,7 @@ export default function InspectionDetail() {
               </label>
               <label className="flex items-start gap-2">
                 <input type="checkbox" className="mt-1" checked={checks.photos} onChange={(event) => setChecks((current) => ({ ...current, photos: event.target.checked }))} />
-                O relatório traz o anexo com as 10 fotografias desta vistoria (as fotos avulsas serão removidas do armazenamento).
+                O relatório traz o anexo com as fotografias desta vistoria (as fotos avulsas serão removidas do armazenamento).
               </label>
               <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-2xl border border-emerald-400/20 bg-emerald-500/10 px-4 py-2 text-sm font-semibold text-emerald-200 disabled:opacity-50" disabled={!checks.matches || !checks.photos || busy === 'conclude'} onClick={handleConclude}>
                 <CheckCircle2 size={16} /> {busy === 'conclude' ? 'Concluindo…' : 'Confirmar e concluir vistoria'}

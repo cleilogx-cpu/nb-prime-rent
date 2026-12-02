@@ -4,6 +4,7 @@ import { computePaymentTotals } from '../lib/paymentAggregation.js'
 import { listOverdueCharges, listUpcomingCharges } from './chargesService.js'
 import { listRentalsWithPendingChecklist } from './locationsService.js'
 import { buildInspectionPendencies, listInspectionOverview } from './inspectionsService.js'
+import { buildReviewAlerts } from '../lib/maintenance.js'
 
 /**
  * Visão Geral: status da frota + próximos vencimentos/atrasados
@@ -62,6 +63,8 @@ export async function fetchOverviewData() {
       upcomingCharges: upcomingCharges ?? [],
       pendingChecklists: pendingChecklists ?? [],
       inspectionPendencies: inspectionError ? [] : buildInspectionPendencies(inspectionRows),
+      // Revisão mecânica (menu Manutenção) fica separada da pendência de vistoria fotográfica.
+      reviewAlerts: inspectionError ? [] : buildReviewAlerts(inspectionRows),
     },
     error: null,
   }

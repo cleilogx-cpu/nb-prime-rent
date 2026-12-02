@@ -5,6 +5,7 @@ import {
   ARCHIVE_STATUS,
   DEFAULT_INSPECTION_INTERVAL_DAYS,
   INSPECTION_STATUS,
+  REQUIRED_PHOTOS,
   REVIEW_LEVEL,
   SCHEDULE_STATUS,
   computeReviewStatus,
@@ -96,8 +97,9 @@ export async function listInspectionOverview() {
 }
 
 /**
- * Pendências de vistoria/revisão pro Dashboard: vistoria de hoje, atrasada,
- * aguardando relatório, arquivamento com falha e revisão próxima/vencida.
+ * Pendências de VISTORIA fotográfica pro Dashboard: vistoria de hoje,
+ * atrasada, aguardando relatório e arquivamento com falha. Revisão mecânica
+ * é outro assunto (menu Manutenção, ver buildReviewAlerts em lib/maintenance).
  */
 export function buildInspectionPendencies(rows) {
   const items = []
@@ -118,15 +120,6 @@ export function buildInspectionPendencies(rows) {
     if (row.archivePending.length > 0) {
       messages.push('Arquivamento por e-mail do relatório anterior pendente.')
     }
-    if (row.review.level === REVIEW_LEVEL.SCHEDULE || row.review.level === REVIEW_LEVEL.OVERDUE) {
-      const kmText = row.review.currentKm !== null ? `Quilometragem: ${Number(row.review.currentKm).toLocaleString('pt-BR')} km. ` : ''
-      messages.push(
-        row.review.level === REVIEW_LEVEL.OVERDUE
-          ? `${kmText}Revisão de ${Number(row.review.nextKm).toLocaleString('pt-BR')} km vencida.`
-          : `${kmText}Agendar com prioridade a revisão de ${Number(row.review.nextKm).toLocaleString('pt-BR')} km.`,
-      )
-    }
-
     if (messages.length > 0) {
       items.push({
         vehicleId: row.vehicle.id,
@@ -197,6 +190,7 @@ export async function createInspection(row, { mode = 'presencial', scheduledDate
       previous_km: previous?.km ?? null,
       previous_date: previous?.inspection_date ?? null,
       photo_source: mode === 'remota' ? 'locatario' : 'presencial',
+      required_photos: REQUIRED_PHOTOS,
       mode,
       scheduled_date: scheduledDate,
       status: INSPECTION_STATUS.DRAFT,
@@ -452,38 +446,6 @@ export async function concludeInspection(inspection) {
   }
 
   return { data: concluded, archiveResults, error: null }
-}
-
-/**
- * Registra que a revisão foi realizada: a "Próxima revisão (km)" do
- * cadastro do veículo avança. Só assim o alerta de revisão vencida some.
- */
-export async function registerReviewDone(vehicle, { reviewKm, reviewDate, nextKm, vehicleKm }) {
-  const user = await currentUser()
-  const { data, error } = await supabase
-    .from('vehicles')
-    .update({
-      last_review_km: Number(reviewKm),
-      last_review_at: reviewDate,
-      next_review_km: nextKm === '' || nextKm === null || nextKm === undefined ? null : Number(nextKm),
-    })
-    .eq('id', vehicle.id)
-    .select('*')
-    .single()
-
-  if (!error && data) {
-    await supabase.from('audit_logs').insert({
-      action: 'REVIEW_DONE',
-      entity: 'vehicles',
-      entity_id: vehicle.id,
-      user_id: user?.id ?? null,
-      before_data: vehicle,
-      after_data: data,
-      justification: `Revisão de ${reviewKm} km registrada em ${reviewDate} (veículo com ${vehicleKm ?? reviewKm} km).`,
-    })
-  }
-
-  return { data, error }
 }
 
 export { REVIEW_LEVEL }

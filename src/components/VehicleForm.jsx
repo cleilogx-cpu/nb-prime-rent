@@ -10,7 +10,7 @@ const initialForm = {
   chassis: '',
   current_km: '',
   next_review_km: '',
-  review_interval_km: '',
+  review_interval_km: 20000,
   review_alert_km: 1000,
   maintenance: false,
 }

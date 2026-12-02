@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Camera, ClipboardList, FileText, History, Send, Wrench, X } from 'lucide-react'
 import LoadingScreen from '../components/LoadingScreen.jsx'
-import ReviewDoneDialog from '../components/ReviewDoneDialog.jsx'
 import {
   archiveInspectionReport,
   createInspection,
@@ -130,7 +129,6 @@ export default function Inspections() {
   const [error, setError] = useState('')
   const [showAll, setShowAll] = useState(false)
   const [historyRow, setHistoryRow] = useState(null)
-  const [reviewVehicle, setReviewVehicle] = useState(null)
   const [creatingId, setCreatingId] = useState(null)
   const focusVehicle = searchParams.get('veiculo')
 
@@ -191,7 +189,7 @@ export default function Inspections() {
         <p className="text-sm uppercase tracking-[0.35em] text-amber-300/80">Vistorias</p>
         <h2 className="mt-3 text-3xl font-semibold text-white">Vistorias semanais da frota</h2>
         <p className="mt-2 text-sm text-slate-400">
-          10 fotos padronizadas + quilometragem. A análise é feita no ChatGPT e o relatório em PDF volta para o sistema.
+          12 registros fotográficos padronizados (10 do veículo + chave/controle e kit de reparo) + quilometragem. A análise é feita no ChatGPT e o relatório em PDF volta para o sistema.
         </p>
       </div>
 
@@ -269,8 +267,8 @@ export default function Inspections() {
                   <History size={16} /> Histórico
                 </button>
                 {row.review.level === REVIEW_LEVEL.SCHEDULE || row.review.level === REVIEW_LEVEL.OVERDUE ? (
-                  <button type="button" className={buttonClass} onClick={() => setReviewVehicle(row.vehicle)}>
-                    <Wrench size={16} /> Registrar revisão realizada
+                  <button type="button" className={buttonClass} onClick={() => navigate(`/manutencao?veiculo=${row.vehicle.id}`)}>
+                    <Wrench size={16} /> Registrar revisão em Manutenção
                   </button>
                 ) : null}
               </div>
@@ -284,16 +282,6 @@ export default function Inspections() {
       </button>
 
       {historyRow ? <HistoryDialog row={historyRow} onClose={() => { setHistoryRow(null); reload() }} /> : null}
-      {reviewVehicle ? (
-        <ReviewDoneDialog
-          vehicle={reviewVehicle}
-          onClose={() => setReviewVehicle(null)}
-          onSaved={() => {
-            setReviewVehicle(null)
-            reload()
-          }}
-        />
-      ) : null}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CalendarClock, Camera, ClipboardCheck, ShieldCheck, Truck } from 'lucide-react'
+import { AlertTriangle, CalendarClock, Camera, ClipboardCheck, ShieldCheck, Truck, Wrench } from 'lucide-react'
 import { getPendingChecklistItems } from '../lib/rentalChecklist.js'
 import { fetchOverviewData, fetchFinancialRawData } from '../services/dashboardService.js'
 import { listVehicles } from '../services/vehiclesService.js'
@@ -278,11 +278,11 @@ export default function Dashboard() {
       <div className="rounded-[32px] border border-white/10 bg-slate-900/80 p-6 shadow-xl shadow-black/30 sm:p-8">
         <div className="flex items-center gap-3">
           <Camera size={18} className="text-amber-300" />
-          <h3 className="text-lg font-semibold text-white">Vistorias e revisões pendentes — {overview.inspectionPendencies.length}</h3>
+          <h3 className="text-lg font-semibold text-white">Vistorias pendentes — {overview.inspectionPendencies.length}</h3>
         </div>
         <div className="mt-5 space-y-3">
           {overview.inspectionPendencies.length === 0 ? (
-            <p className="text-sm text-slate-500">Nenhuma vistoria ou revisão pendente.</p>
+            <p className="text-sm text-slate-500">Nenhuma vistoria pendente.</p>
           ) : (
             overview.inspectionPendencies.map((item) => (
               <Link
@@ -315,6 +315,41 @@ export default function Dashboard() {
                 </ul>
               </Link>
             ))
+          )}
+        </div>
+      </div>
+
+      {/* Revisões (manutenção mecânica) — separado das vistorias fotográficas */}
+      <div className="rounded-[32px] border border-white/10 bg-slate-900/80 p-6 shadow-xl shadow-black/30 sm:p-8">
+        <div className="flex items-center gap-3">
+          <Wrench size={18} className="text-amber-300" />
+          <h3 className="text-lg font-semibold text-white">Revisões — {overview.reviewAlerts.length}</h3>
+        </div>
+        <div className="mt-5 space-y-3">
+          {overview.reviewAlerts.length === 0 ? (
+            <p className="text-sm text-slate-500">Nenhuma revisão próxima ou pendente.</p>
+          ) : (
+            overview.reviewAlerts.map((item) => {
+              const overdue = item.exceededKm !== null
+              return (
+                <Link
+                  key={item.vehicleId}
+                  to={`/manutencao?veiculo=${item.vehicleId}`}
+                  className="block min-h-14 rounded-2xl border border-white/10 bg-slate-950/70 px-4 py-3 text-sm transition hover:border-amber-300/30"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <p className="font-medium text-white">{item.plate} — {item.model}</p>
+                    <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${overdue ? 'border-rose-400/30 bg-rose-500/10 text-rose-200' : 'border-amber-300/30 bg-amber-300/10 text-amber-200'}`}>{item.label}</span>
+                  </div>
+                  <p className="mt-2 text-xs text-slate-300">
+                    Quilometragem atual: {item.currentKm !== null ? `${Number(item.currentKm).toLocaleString('pt-BR')} km` : '—'} · Revisão prevista: {Number(item.nextKm).toLocaleString('pt-BR')} km
+                  </p>
+                  <p className={`mt-1 text-xs ${overdue ? 'text-rose-300' : 'text-amber-300/90'}`}>
+                    {overdue ? `⚠ Revisão pendente: ${Number(item.exceededKm).toLocaleString('pt-BR')} km excedidos.` : `⚠ Faltam ${Number(item.remainingKm).toLocaleString('pt-BR')} km para a revisão.`}
+                  </p>
+                </Link>
+              )
+            })
           )}
         </div>
       </div>

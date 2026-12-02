@@ -25,6 +25,8 @@ async function call(action, token, payload = {}) {
 export const loadRemoteInspection = (token) => call('load', token)
 export const saveRemoteInspection = (token, { km, observations, confirmLowerKm = false }) => call('save', token, { km, observations, confirmLowerKm })
 export const submitRemoteInspection = (token) => call('submit', token)
+/** Acessório ausente (registros 11 e 12): note = observação, ou null para desfazer. */
+export const setMissingAccessory = (token, slot, note) => call('set-missing', token, { slot, note })
 
 /**
  * Foto da câmera -> JPEG (converte HEIC do iPhone, reduz fotos enormes).

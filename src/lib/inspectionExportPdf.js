@@ -180,6 +180,22 @@ export function buildInspectionMaterialPdf({ title, info, review, previous, prom
     write(review.message, { style: 'bold', color: RED })
   }
 
+  // Registros oficiais de revisão e manutenção do sistema (menu Manutenção).
+  if (meta.maintenance) {
+    sectionTitle('HISTÓRICO DE REVISÕES E MANUTENÇÕES')
+    meta.maintenance.rows.forEach(([label, value]) => {
+      write(`${label}: ${value}`, { size: 9 })
+    })
+    y += 1
+    write(meta.maintenance.sinceDate ? `Serviços e manutenções realizados desde a última vistoria (${brDate(meta.maintenance.sinceDate)}):` : 'Serviços e manutenções registrados no sistema:', { size: 9, style: 'bold', color: NAVY })
+    if (meta.maintenance.services.length === 0) {
+      write('Nenhum serviço ou manutenção registrado no período.', { size: 8.5, color: MUTED })
+    } else {
+      meta.maintenance.services.forEach((line) => write(`• ${line}`, { size: 8.5 }))
+    }
+    write('Registros oficiais do sistema: considerar antes de recomendar revisão. Revisão já registrada como realizada não deve ser tratada como pendente.', { size: 7.5, color: MUTED })
+  }
+
   if (previous) {
     sectionTitle('RELATÓRIO ANTERIOR (anexado ao final deste documento)')
     write(`Data da vistoria anterior: ${brDate(previous.date)}   ·   Quilometragem anterior: ${km(previous.km)}`)
@@ -202,8 +218,18 @@ export function buildInspectionMaterialPdf({ title, info, review, previous, prom
   ensure(135)
   sectionTitle('ANEXO FOTOGRÁFICO — VISTORIA ATUAL')
 
-  PHOTO_SLOTS.forEach((slot) => {
+  const requiredPhotos = meta.requiredPhotos || PHOTO_SLOTS.length
+  PHOTO_SLOTS.filter((item) => item.slot <= requiredPhotos).forEach((slot) => {
     const photo = photos.find((item) => item.slot === slot.slot)
+    const missingNote = !photo && slot.accessory ? String(meta.accessoriesMissing?.[slot.slot] ?? '').trim() : ''
+    if (missingNote) {
+      ensure(24)
+      write(`${slot.label} (${slot.group})`, { size: 10, style: 'bold', gap: 5, color: NAVY })
+      write('ITEM AUSENTE — sem fotografia (declarado na vistoria).', { size: 9, style: 'bold', color: AMBER })
+      write(`Observação: ${missingNote}`, { size: 8.5, color: 30 })
+      y += 4
+      return
+    }
     const maxHeight = 105
     let width = CONTENT_WIDTH
     let height = maxHeight

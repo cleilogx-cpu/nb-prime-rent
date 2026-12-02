@@ -18,13 +18,37 @@ const kmPerDay = (value) => (value === null || value === undefined ? 'Não se ap
 function reviewLines(data) {
   const lines = [`Situação da revisão: ${data.reviewMessage ? `${data.reviewStatusLabel} — ${data.reviewMessage}` : fmt(data.reviewStatusLabel)}`]
   if (data.exceededKm !== null && data.exceededKm !== undefined) {
-    lines.push(`Quilometragem excedida: ${km(data.exceededKm)} (REVISÃO VENCIDA)`)
+    lines.push(`Quilometragem excedida: ${km(data.exceededKm)} (REVISÃO PENDENTE)`)
   } else {
     lines.push(`Quilometragem restante para a revisão: ${data.remainingKm === null || data.remainingKm === undefined ? 'Não se aplica' : km(data.remainingKm)}`)
   }
   lines.push(`Progresso até a próxima revisão: ${data.reviewProgress === null || data.reviewProgress === undefined ? 'Não calculável (não desenhar barra de progresso)' : `${data.reviewProgress}%`}`)
   return lines.join('\n\n')
 }
+
+const hasAccessories = (data) => !(data.requiredPhotos && data.requiredPhotos < 12)
+
+function accessoryLines(data) {
+  if (!hasAccessories(data)) {
+    return '\nRegistros fotográficos desta vistoria: 10 (vistoria no modelo anterior, sem os registros de acessórios)\n'
+  }
+  const missing = data.accessoriesMissing || {}
+  const line = (slot, name) =>
+    missing[slot] ? `${name}: AUSENTE (sem fotografia) — observação registrada: ${missing[slot]}` : `${name}: fotografia anexada (Foto ${String(slot).padStart(2, '0')})`
+  return `\nRegistros fotográficos desta vistoria: 12 (10 do veículo + 2 acessórios)\n\n${line(11, 'Chave/controle do veículo')}\n\n${line(12, 'Kit de reparo de pneus')}\n`
+}
+
+const ACCESSORIES_ANALYSIS = `C2. ANÁLISE DOS ACESSÓRIOS
+
+Analise a fotografia da chave/controle do veículo (Foto 11) e a do kit de reparo de pneus (Foto 12):
+- Presença do item e se aparenta estar completo;
+- Estado de conservação aparente (danos, peças faltando, sujeira excessiva);
+- Alterações em relação à vistoria anterior (item que existia e não aparece mais, ou ficou incompleto).
+
+Quando o acessório estiver declarado como AUSENTE nos dados da vistoria, registre-o como "ausente declarado" com a observação informada, compare com a vistoria anterior e recomende a providência (localizar, repor ou confirmar com o locatário). Não conclua nada sobre acessório sem fotografia nem declaração.
+Não declare que o kit está funcional ou que a chave funciona: a análise é apenas visual.
+
+`
 
 export function buildInspectionPrompt(data) {
   const comparative = data.hasPreviousReport
@@ -78,6 +102,8 @@ ${reviewLines(data)}
 Observações encaminhadas: ${fmt(data.observations, 'Nenhuma')}
 
 Origem das fotografias: ${fmt(data.photoSource)}
+${accessoryLines(data)}
+Histórico de revisões e manutenções: veja o bloco "HISTÓRICO DE REVISÕES E MANUTENÇÕES" neste material (registros oficiais do sistema).
 
 A. ANÁLISE EXTERNA
 
@@ -141,7 +167,7 @@ Não estime a profundidade dos sulcos em milímetros sem uma referência de medi
 Não declare que um pneu está seguro para circulação exclusivamente com base em fotografias.
 Quando necessário, recomende inspeção presencial.
 
-D. ANÁLISE COMPARATIVA
+${hasAccessories(data) ? ACCESSORIES_ANALYSIS : ''}D. ANÁLISE COMPARATIVA
 
 Quando houver relatório anterior, compare as fotografias correspondentes.
 
@@ -173,8 +199,13 @@ Respeite as informações de revisão fornecidas pelo sistema.
 Quando houver alerta de revisão próxima, destacar:
 ATENÇÃO — AGENDAR COM PRIORIDADE A REVISÃO DO VEÍCULO.
 
-Quando houver revisão vencida, destacar:
-ATENÇÃO — REVISÃO VENCIDA.
+Quando houver revisão pendente, destacar:
+ATENÇÃO — REVISÃO PENDENTE.
+
+REGISTROS OFICIAIS DE MANUTENÇÃO: antes de emitir qualquer recomendação, considere o bloco "HISTÓRICO DE REVISÕES E MANUTENÇÕES" deste material. Ele traz os registros oficiais do sistema (última revisão, próxima revisão programada, situação e serviços realizados desde a última vistoria).
+- Não emita alerta de revisão pendente quando a revisão já constar como realizada nesse bloco; use a situação informada ("Em dia", "Revisão próxima" ou "Revisão pendente").
+- Considere os serviços e peças substituídas desde a última vistoria ao interpretar diferenças nas fotografias (ex.: pneu ou peça trocada) e não os trate como avaria.
+- Manutenção geral não substitui a revisão periódica.
 
 F. CLASSIFICAÇÃO GERAL
 
@@ -232,13 +263,13 @@ G5. CONTROLE DE QUILOMETRAGEM
 
 G6. REVISÃO PREVENTIVA
 - Quadro com: Quilometragem atual | Próxima revisão | Quilometragem restante (ou Quilometragem excedida) | Situação.
-- Barra de progresso horizontal SOMENTE quando "Progresso até a próxima revisão" tiver percentual: verde na situação Normal, âmbar em "Agendar com prioridade", vermelho em "Revisão vencida". Sem percentual, não desenhe barra.
-- Revisão vencida: faixa vermelha com o texto REVISÃO VENCIDA e, abaixo, o valor excedido (ex.: "5.000 km excedidos"). Nunca mostre quilometragem restante negativa.
+- Barra de progresso horizontal SOMENTE quando "Progresso até a próxima revisão" tiver percentual: verde em "Em dia", âmbar em "Revisão próxima", vermelho em "Revisão pendente". Sem percentual, não desenhe barra.
+- Revisão pendente: faixa vermelha com o texto REVISÃO PENDENTE e, abaixo, o valor excedido (ex.: "5.000 km excedidos"). Nunca mostre quilometragem restante negativa.
 - Revisão próxima: destaque em âmbar "ATENÇÃO — AGENDAR COM PRIORIDADE A REVISÃO DO VEÍCULO."
 - Sem controle de revisão: escreva "Sem controle de revisão cadastrado" em cinza.
 
 G7. QUADRO RESUMIDO DAS CONDIÇÕES DO VEÍCULO
-Tabela com três colunas — Componente | Situação | Observação resumida — e estas linhas, nesta ordem: Dianteira; Lateral esquerda; Lateral direita; Traseira; Vidros e retrovisores; Interior; Pneus; Revisão preventiva.
+Tabela com três colunas — Componente | Situação | Observação resumida — e estas linhas, nesta ordem: Dianteira; Lateral esquerda; Lateral direita; Traseira; Vidros e retrovisores; Interior; Pneus; ${hasAccessories(data) ? 'Acessórios (chave/controle e kit de reparo de pneus); ' : ''}Revisão preventiva.
 Na coluna Situação use somente uma destas etiquetas, com um pequeno marcador colorido:
   Sem alteração aparente (verde); Melhoria identificada (verde); Avaria preexistente (cinza-escuro); Necessita limpeza (âmbar); Necessita verificação (âmbar); Possível agravamento (âmbar); Indício de nova avaria (vermelho); Não avaliado (cinza); Inconclusivo (cinza).
 Nunca classifique como satisfatório um componente que as imagens não permitem avaliar. Observação resumida: uma frase curta.
@@ -247,7 +278,7 @@ G8. ANÁLISE DETALHADA (seções numeradas)
 1. Condições externas — 1.1 Dianteira; 1.2 Traseira; 1.3 Lateral esquerda; 1.4 Lateral direita.
 2. Condições internas — painel, bancos, revestimentos, limpeza e demais componentes visíveis.
 3. Condições dos pneus — 3.1 Dianteiro esquerdo; 3.2 Dianteiro direito; 3.3 Traseiro esquerdo; 3.4 Traseiro direito.
-4. Comparação com a vistoria anterior — separe em: Possíveis novas avarias; Avarias preexistentes; Possíveis agravamentos; Melhorias identificadas; Componentes sem alterações relevantes; Situações inconclusivas. ${data.hasPreviousReport ? '' : 'Como é a primeira vistoria, escreva "Primeira vistoria registrada — sem base de comparação" e registre as avarias preexistentes para servirem de referência na próxima vistoria.'}
+${hasAccessories(data) ? '3A. Acessórios — chave/controle e kit de reparo de pneus (presença, estado aparente e comparação; acessório ausente declarado = "ausente declarado" com a observação informada).\n' : ''}4. Comparação com a vistoria anterior — separe em: Possíveis novas avarias; Avarias preexistentes; Possíveis agravamentos; Melhorias identificadas; Componentes sem alterações relevantes; Situações inconclusivas. ${data.hasPreviousReport ? '' : 'Como é a primeira vistoria, escreva "Primeira vistoria registrada — sem base de comparação" e registre as avarias preexistentes para servirem de referência na próxima vistoria.'}
 5. Providências recomendadas — lista numerada, objetiva, começando pelo que exige intervenção imediata; marque cada item como [IMEDIATA], [PROGRAMAR] ou [ACOMPANHAR].
 Preserve o conteúdo técnico produzido pela análise. Indício não é dano confirmado: use "possível", "indício" ou "aparente" quando for o caso.
 
@@ -266,8 +297,8 @@ Ao final, em letra pequena e cinza, a ressalva exatamente assim:
 "Relatório elaborado a partir de análise visual assistida por inteligência artificial, com base nas fotografias e informações disponibilizadas. Não substitui inspeção técnica presencial, não atesta a segurança mecânica do veículo e não determina, isoladamente, responsabilidade por eventuais avarias."
 Não apresente o documento como laudo pericial.
 
-G11. ANEXO FOTOGRÁFICO (as dez fotografias atuais)
-- Organize por categoria, com subtítulos: VISTA EXTERNA (01 Frente, 02 Lateral esquerda, 03 Traseira, 04 Lateral direita); VISTA INTERNA (05 Painel, 06 Bancos); PNEUS (07 Dianteiro esquerdo, 08 Dianteiro direito, 09 Traseiro esquerdo, 10 Traseiro direito).
+G11. ANEXO FOTOGRÁFICO (${hasAccessories(data) ? 'as doze fotografias atuais, salvo acessório declarado ausente' : 'as dez fotografias atuais'})
+- Organize por categoria, com subtítulos: VISTA EXTERNA (01 Frente, 02 Lateral esquerda, 03 Traseira, 04 Lateral direita); VISTA INTERNA (05 Painel, 06 Bancos); PNEUS (07 Dianteiro esquerdo, 08 Dianteiro direito, 09 Traseiro esquerdo, 10 Traseiro direito)${hasAccessories(data) ? '; ACESSÓRIOS (11 Chave/controle, 12 Kit de reparo de pneus — para item ausente declarado, mostre o quadro "ITEM AUSENTE" com a observação em vez da foto).' : '.'}
 - Grade de duas colunas, preferencialmente até quatro fotografias por página, desde que fiquem legíveis; fotografias com detalhe relevante de avaria podem ocupar a largura inteira.
 - Fotografias centralizadas, com a proporção original: não distorça, não recorte indevidamente e não modifique as imagens.
 - Legenda curta embaixo de cada foto: número e componente (ex.: "Foto 07 — Pneu dianteiro esquerdo"); Captura: data e hora da captura (ou "não informada"); Inserida: data e hora de envio/cadastro. Use as datas impressas acima de cada fotografia neste material. Acrescente observação específica só quando necessária; não repita textos genéricos em todas as legendas.

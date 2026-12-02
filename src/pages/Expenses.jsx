@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { PlusCircle, Search } from 'lucide-react'
 import {
   createExpense,
@@ -341,6 +342,12 @@ const handleEdit = (expense) => {
                 minimumFractionDigits: 2,
               })}
             </p>
+            {expense.maintenance_record_id ? (
+              <div className="mt-3 flex flex-col items-end gap-1 text-right">
+                <span className="rounded-full border border-sky-400/30 px-2.5 py-0.5 text-[11px] font-semibold text-sky-200">Lançado pela Manutenção</span>
+                <Link to={`/manutencao?veiculo=${expense.vehicle_id}`} className="text-xs text-amber-300 hover:underline">Alterar em Manutenção</Link>
+              </div>
+            ) : (
             <div className="mt-3 flex justify-end gap-2">
   <button
     type="button"
@@ -358,6 +365,7 @@ const handleEdit = (expense) => {
     Excluir
   </button>
 </div>
+            )}
           </div>
 
           <div className="mt-5 space-y-2 text-sm text-slate-400">
